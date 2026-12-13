@@ -36,14 +36,15 @@ jobs:
           echo '61abd5f2feb3f113104f5537d5ede0b0b00c4bd5ebc78d52431bcb07db025802  wireguard-1005.patch' | sha256sum -c -
           git apply --check wireguard-1005.patch
 
-  macos-check:
-    name: Test macOS 26 runner and iOS SDK
-    runs-on: macos-26
+  build:
+    needs: [patch-check]
+    runs-on: macos-26-intel
     permissions:
       contents: read
-    timeout-minutes: 10
+      actions: read
+    timeout-minutes: 360
     steps:
-      - name: Verify Apple toolchain
+      - name: Verify Apple toolchain and runner
         run: |
           sw_vers
           uname -m
@@ -51,14 +52,6 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           df -h .
 
-  build:
-    needs: [patch-check, macos-check]
-    runs-on: macos-26
-    permissions:
-      contents: read
-      actions: read
-    timeout-minutes: 360
-    steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
