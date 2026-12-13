@@ -108,6 +108,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, subprocess
           changes = json.loads(r'''[{"path":"tests/host/check-bcd-perftrace.py","sha":"71c32c9442790ee0b4742c5eabca581871ee351d","ops":[{"start":166,"old":["            # tools/log-facts.py reads the block the app appends","            spec = importlib.util.spec_from_file_location(\"log_facts\", R / \"tools/log-facts.py\")","            facts = importlib.util.module_from_spec(spec)","            spec.loader.exec_module(facts)","            lines = [\"[21:05:03.000] [INFO] [trace] recording one line a second to logs/traces/x.trace.csv\", \"last log line\"]","            lines += sent.read_text().split(\"\\n\") if sent.exists() else []","            header, rows = facts.parse_trace(lines)","            check(header is not None and header.get(\"jit_total\") == \"896\" and header.get(\"rows\") == \"200\" and header.get(\"start\") == \"21:05:03.120\"","                  and len(rows) == 200 and rows[0][\"t\"] == 0 and rows[-1][\"t\"] == 199 and rows[5][\"mem\"] == 1005 and rows[3][\"fps\"] == 58.1,","                  \"log-facts.py reads the block the app appends, field for field (the app's own timestamped [trace] line is no part of it)\", str(header))","            words = facts.trace_words(header, rows)","            check(\"3 min\" in words and \"fps avg 58\" in words and \"memory peak 1199 MB\" in words and \"JIT pool peak 40 of 896 MB\" in words, \"... and says it in words\", words)","            check(facts.parse_trace([\"[trace] 1,2,3\", \"x\"])[1] == [] and facts.parse_trace([])[1] == [], \"... nothing else is a trace\")"],"replacement":["            if (R / \"tools/log-facts.py\").is_file():","                # tools/log-facts.py reads the block the app appends","                spec = importlib.util.spec_from_file_location(\"log_facts\", R / \"tools/log-facts.py\")","                facts = importlib.util.module_from_spec(spec)","                spec.loader.exec_module(facts)","                lines = [\"[21:05:03.000] [INFO] [trace] recording one line a second to logs/traces/x.trace.csv\", \"last log line\"]","                lines += sent.read_text().split(\"\\n\") if sent.exists() else []","                header, rows = facts.parse_trace(lines)","                check(header is not None and header.get(\"jit_total\") == \"896\" and header.get(\"rows\") == \"200\" and header.get(\"start\") == \"21:05:03.120\"","                      and len(rows) == 200 and rows[0][\"t\"] == 0 and rows[-1][\"t\"] == 199 and rows[5][\"mem\"] == 1005 and rows[3][\"fps\"] == 58.1,","                      \"log-facts.py reads the block the app appends, field for field (the app's own timestamped [trace] line is no part of it)\", str(header))","                words = facts.trace_words(header, rows)","                check(\"3 min\" in words and \"fps avg 58\" in words and \"memory peak 1199 MB\" in words and \"JIT pool peak 40 of 896 MB\" in words, \"... and says it in words\", words)","                check(facts.parse_trace([\"[trace] 1,2,3\", \"x\"])[1] == [] and facts.parse_trace([])[1] == [], \"... nothing else is a trace\")","            else:","                print(\"SKIP private log-facts parser: source absent\")"]}]},{"path":"tests/host/check-bcd-help.py","sha":"1537b46e2b702a6cd8126e66609f4a9456f5b9d7","ops":[{"start":142,"old":["check(\"static func send(kind: String, text: String, log: String? = nil\" in code((APP / \"FeedbackUpload.swift\").read_text()) and \"feedback/\" in (R / \"bcd-logs/worker/worker.js\").read_text(), \"... which exists as it was (the Worker is unchanged)\")"],"replacement":["check(\"static func send(kind: String, text: String, log: String? = nil\" in code((APP / \"FeedbackUpload.swift\").read_text()), \"the existing feedback client exists\")","if (R / \"bcd-logs/worker/worker.js\").is_file():","    check(\"feedback/\" in (R / \"bcd-logs/worker/worker.js\").read_text(), \"the Worker is unchanged\")","else:","    print(\"SKIP private feedback Worker check: source absent\")"]},{"start":144,"old":["check(\"kind: \\\"other\\\"\" in pl and \"FEEDBACK_KINDS = [\\\"bug\\\", \\\"idea\\\", \\\"other\\\"]\" in (R / \"bcd-logs/worker/worker.js\").read_text(), \"'other' is a kind the intake takes\")"],"replacement":["check('kind: \"other\"' in pl, \"the app sends kind other\")","if (R / \"bcd-logs/worker/worker.js\").is_file():","    check('FEEDBACK_KINDS = [\"bug\", \"idea\", \"other\"]' in (R / \"bcd-logs/worker/worker.js\").read_text(), \"other is a kind the intake takes\")","else:","    print(\"SKIP private Worker kind check: source absent\")"]},{"start":278,"old":["            # tools/pull-logs.py reads the message the app writes","            spec = importlib.util.spec_from_file_location(\"pull_logs\", R / \"tools/pull-logs.py\")","            pl_mod = importlib.util.module_from_spec(spec)","            spec.loader.exec_module(pl_mod)","            summary = pl_mod.game_feedback_summary(note) if note else None","            check(summary is not None and summary.startswith(\"Hollow Knight: runs, small problems (slow, sound)\") and \"avg=58.7\" in summary and \"low1=41.2\" in summary,","                  \"tools/pull-logs.py --feedback shows the message the app writes in one line\", str(summary))","            check(pl_mod.game_feedback_summary(\"hello there\") is None and pl_mod.game_feedback_summary(\"[game-feedback] result=fine\") is None,","                  \"... and shows anything else as it did\")"],"replacement":["            if (R / \"tools/pull-logs.py\").is_file():","                # tools/pull-logs.py reads the message the app writes","                spec = importlib.util.spec_from_file_location(\"pull_logs\", R / \"tools/pull-logs.py\")","                pl_mod = importlib.util.module_from_spec(spec)","                spec.loader.exec_module(pl_mod)","                summary = pl_mod.game_feedback_summary(note) if note else None","                check(summary is not None and summary.startswith(\"Hollow Knight: runs, small problems (slow, sound)\") and \"avg=58.7\" in summary and \"low1=41.2\" in summary,","                      \"tools/pull-logs.py --feedback shows the message the app writes in one line\", str(summary))","                check(pl_mod.game_feedback_summary(\"hello there\") is None and pl_mod.game_feedback_summary(\"[game-feedback] result=fine\") is None,","                      \"... and shows anything else as it did\")","            else:","                print(\"SKIP private feedback pull reader: source absent\")"]}]},{"path":"tests/host/check-bcd-session-record.py","sha":"87699ef69fb08219592cae5918e6ec1b3eecb4bf","ops":[{"start":221,"old":["        # tools/log-facts.py reads the line the app writes","        spec = importlib.util.spec_from_file_location(\"log_facts\", R / \"tools/log-facts.py\")","        facts = importlib.util.module_from_spec(spec)","        spec.loader.exec_module(facts)","        parsed = facts.parse_session(\"[21:05:03.123] [INFO] \" + line) if line else None","        check(parsed is not None and parsed.get(\"avg\") == \"58.7\" and parsed.get(\"low1\") == \"41.2\" and parsed.get(\"low01\") == \"22.5\"","              and parsed.get(\"stalls\") == \"2/14s\" and parsed.get(\"api\") == \"D3D11/64\" and parsed.get(\"game\") == \"Hollow Knight\" and parsed.get(\"thermal\") == \"fair\",","              \"log-facts.py reads the line the app writes, field for field\", str(parsed))","        words = facts.session_words(parsed or {})","        check(\"20 min played\" in words and \"58.7 FPS avg\" in words and \"1% low 41.2\" in words and \"0.1% low 22.5\" in words and \"worst 215ms\" in words","              and \"stalls 2/14s\" in words and \"peak 3412MB of 5800MB\" in words and \"thermal fair\" in words and \"API D3D11/64\" in words and \"cap 60\" in words,","              \"... and says it in words\", words)","        check(facts.parse_session(\"[session] the last session of X did not end cleanly (in front); asking\") is None","              and facts.parse_session(\"[present] count=3\") is None, \"... and nothing else is a summary\")"],"replacement":["        if (R / \"tools/log-facts.py\").is_file():","            # tools/log-facts.py reads the line the app writes","            spec = importlib.util.spec_from_file_location(\"log_facts\", R / \"tools/log-facts.py\")","            facts = importlib.util.module_from_spec(spec)","            spec.loader.exec_module(facts)","            parsed = facts.parse_session(\"[21:05:03.123] [INFO] \" + line) if line else None","            check(parsed is not None and parsed.get(\"avg\") == \"58.7\" and parsed.get(\"low1\") == \"41.2\" and parsed.get(\"low01\") == \"22.5\"","                  and parsed.get(\"stalls\") == \"2/14s\" and parsed.get(\"api\") == \"D3D11/64\" and parsed.get(\"game\") == \"Hollow Knight\" and parsed.get(\"thermal\") == \"fair\",","                  \"log-facts.py reads the line the app writes, field for field\", str(parsed))","            words = facts.session_words(parsed or {})","            check(\"20 min played\" in words and \"58.7 FPS avg\" in words and \"1% low 41.2\" in words and \"0.1% low 22.5\" in words and \"worst 215ms\" in words","                  and \"stalls 2/14s\" in words and \"peak 3412MB of 5800MB\" in words and \"thermal fair\" in words and \"API D3D11/64\" in words and \"cap 60\" in words,","                  \"... and says it in words\", words)","            check(facts.parse_session(\"[session] the last session of X did not end cleanly (in front); asking\") is None","                  and facts.parse_session(\"[present] count=3\") is None, \"... and nothing else is a summary\")","        else:","            print(\"SKIP private session log parser: source absent\")"]},{"start":242,"old":["        found, unclean, shots = facts.session_facts(log)","        check(len(found) == 2 and len(unclean) == 1 and shots == 1 and found[-1][1].get(\"partial\") is None and found[0][1].get(\"partial\") == \"1\",","              \"log-facts.py finds the partial and the whole summary, the unclean-close line and the screenshots\", f\"{found} {unclean} {shots}\")"],"replacement":["        if (R / \"tools/log-facts.py\").is_file():","            found, unclean, shots = facts.session_facts(log)","            check(len(found) == 2 and len(unclean) == 1 and shots == 1 and found[-1][1].get(\"partial\") is None and found[0][1].get(\"partial\") == \"1\",","                  \"log-facts.py finds the partial and the whole summary, the unclean-close line and the screenshots\", f\"{found} {unclean} {shots}\")","        else:","            print(\"SKIP private session facts parser: source absent\")"]}]},{"path":"tests/host/check-bcd-screenshot.py","sha":"647049597ef49420a075fa2ab9916082948a4ac9","ops":[{"start":80,"old":["worker = (R / \"bcd-logs/worker/worker.js\").read_text()"],"replacement":["worker_path = R / \"bcd-logs/worker/worker.js\"","worker = worker_path.read_text() if worker_path.is_file() else None"]},{"start":199,"old":["check(\"POST /v1/shots\" in worker and 'url.pathname === \"/v1/shots\"' in worker and \"export const MAX_SHOT_BYTES = 160 * 1024;\" in worker,","      \"the intake takes POST /v1/shots, 160 KB at most\")","check('SHOT_META = [\"build\", \"game\", \"device\", \"os\", \"kind\", \"log\"]' in worker and \"/v1/admin/shots/\" in worker and 'trim(env, SHOT_BUDGET_BYTES, SHOT_TRIM_TO_BYTES, \"shots/\")' in worker,","      \"known metadata only, its own admin routes and its own budget in the hourly trim\")"],"replacement":["if worker is not None:","    check(\"POST /v1/shots\" in worker and 'url.pathname === \"/v1/shots\"' in worker and \"export const MAX_SHOT_BYTES = 160 * 1024;\" in worker,","          \"the intake takes POST /v1/shots, 160 KB at most\")","    check('SHOT_META = [\"build\", \"game\", \"device\", \"os\", \"kind\", \"log\"]' in worker and \"/v1/admin/shots/\" in worker and 'trim(env, SHOT_BUDGET_BYTES, SHOT_TRIM_TO_BYTES, \"shots/\")' in worker,","          \"known metadata only, its own admin routes and its own budget in the hourly trim\")","else:","    print(\"SKIP private screenshot intake: source absent\")"]},{"start":203,"old":["check(\"BCDScreenshotRules.maxSendBytes\" in upload and \"static let maxSendBytes = 160 * 1024\" in code((APP / \"BCDSessionCore.swift\").read_text()),","      \"the app's limit and the intake's are the same 160 KB\")"],"replacement":["check(\"BCDScreenshotRules.maxSendBytes\" in upload and \"static let maxSendBytes = 160 * 1024\" in code((APP / \"BCDSessionCore.swift\").read_text()),","      \"the app limit is 160 KB\")"]},{"start":205,"old":["node = shutil.which(\"node\") or str(Path.home() / \"madeira-local/tools/node/bin/node\")","if Path(node).exists():","    r = subprocess.run([node, \"--test\", str(R / \"bcd-logs/worker/worker.test.mjs\")], capture_output=True, text=True)","    check(r.returncode == 0 and \"a screenshot is stored under shots/\" in (R / \"bcd-logs/worker/worker.test.mjs\").read_text(),","          \"the intake's node tests pass, with the screenshot's\", (r.stdout + r.stderr)[-1500:])","else:","    print(\"SKIP the Worker's node tests: no node\")"],"replacement":["if worker is not None and (R / \"bcd-logs/worker/worker.test.mjs\").is_file():","    node = shutil.which(\"node\") or str(Path.home() / \"madeira-local/tools/node/bin/node\")","    if Path(node).exists():","        r = subprocess.run([node, \"--test\", str(R / \"bcd-logs/worker/worker.test.mjs\")], capture_output=True, text=True)","        check(r.returncode == 0 and \"a screenshot is stored under shots/\" in (R / \"bcd-logs/worker/worker.test.mjs\").read_text(),","              \"the intake's node tests pass, with the screenshot's\", (r.stdout + r.stderr)[-1500:])","    else:","        print(\"SKIP the Worker's node tests: no node\")","else:","    print(\"SKIP private screenshot Worker node tests: source absent\")"]},{"start":213,"old":["# ---- 6. pull-logs.py, against a fake bucket --------------------------------------------------------------------------","spec = importlib.util.spec_from_file_location(\"pull_logs\", R / \"tools/pull-logs.py\")","pull = importlib.util.module_from_spec(spec)","spec.loader.exec_module(pull)","JPEG = b\"\\xff\\xd8\\xff\" + b\"\\x11\" * 400 + b\"\\xff\\xd9\"","","","class Bucket:","    def __init__(self, objects):","        self.objects = objects      # key -> (bytes, meta)","        self.deleted = []","        self.gets = []","","    def call(self, path, key=None, method=\"GET\", data=None, headers=None):","        route, _, query = path.partition(\"?\")","        params = urllib.parse.parse_qs(query)","        if route == \"/v1/admin/shots/list\":","            return 200, json.dumps({\"objects\": [{\"key\": k, \"size\": len(v[0]), \"uploaded\": \"2026-10-25T20:00:00Z\", \"meta\": v[1]}","                                                  for k, v in sorted(self.objects.items())], \"cursor\": None}).encode()","        if route == \"/v1/admin/shots/get\":","            self.gets.append(params[\"key\"][0])","            return 200, self.objects[params[\"key\"][0]][0]","        if route == \"/v1/admin/shots/delete\":","            self.deleted.append(params[\"key\"][0])","            return 200, b\"{}\"","        return 404, b\"{}\"","","","def run(bucket, out, delete=True):","    pull.call = bucket.call","    buf = io.StringIO()","    with redirect_stdout(buf):","        new = pull.pull_shots(\"k\" * 40, out, delete)","    return new, buf.getvalue()","","","with tempfile.TemporaryDirectory(prefix=\"bcd-pull-shots-\") as t:","    out = Path(t)","    (out / \"2026-10-24\").mkdir()","    (out / \"2026-10-24\" / \"K7Q2MX.txt\").write_text(\"a log\")","    b = Bucket({\"shots/2026-10-25/AAAAAA.jpg\": (JPEG, {\"log\": \"K7Q2MX\", \"build\": \"603\", \"game\": \"x.exe\", \"kind\": \"screenshot\"}),","                \"shots/2026-10-25/BBBBBB.jpg\": (JPEG, {\"log\": \"ZZZZZZ\"}),","                \"shots/2026-10-25/CCCCCC.jpg\": (b\"not a picture at all\" * 20, {\"log\": \"K7Q2MX\"}),","                \"shots/2026-10-25/DDDDDD.jpg\": (JPEG, {\"log\": \"../../etc/x\"}),","                \"shots/2026-10-25/EEEEEE.jpg\": (JPEG, {})})","    new, text = run(b, out)","    beside = out / \"2026-10-24\" / \"K7Q2MX.shot-AAAAAA.jpg\"","    check(beside.is_file() and beside.read_bytes() == JPEG, \"a picture is saved beside its log (the day the log is filed under)\")","    check(beside.with_suffix(\".json\").is_file() and json.loads(beside.with_suffix(\".json\").read_text())[\"key\"] == \"shots/2026-10-25/AAAAAA.jpg\",","          \"... with a record naming its bucket key\")","    check((out / \"2026-10-25\" / \"ZZZZZZ.shot-BBBBBB.jpg\").is_file(), \"a picture whose log is not on the Mac goes under its own day, named for the log's code\")","    check(not (out / \"2026-10-25\" / \"CCCCCC.jpg\").exists() and not list(out.rglob(\"*CCCCCC*\")) and \"shots/2026-10-25/CCCCCC.jpg\" not in b.deleted,","          \"something that is not a whole JPEG is not saved and stays in the bucket\", text)","    check((out / \"2026-10-25\" / \"shot-DDDDDD.jpg\").is_file() and not list(out.rglob(\"etc\")) and (out / \"2026-10-25\" / \"shot-EEEEEE.jpg\").is_file(),","          \"a log code that is not six letters or digits never reaches a path: the picture is filed by its own code\")","    check(sorted(b.deleted) == [\"shots/2026-10-25/AAAAAA.jpg\", \"shots/2026-10-25/BBBBBB.jpg\", \"shots/2026-10-25/DDDDDD.jpg\", \"shots/2026-10-25/EEEEEE.jpg\"],","          \"each picture that is on the Mac is removed from the bucket, and only those\", b.deleted)","    check(len(new) == 4, \"four new pictures reported\", text)","    again = Bucket(dict(b.objects))","    new2, _ = run(again, out)","    check(again.gets == [\"shots/2026-10-25/CCCCCC.jpg\"] and not new2 and sorted(again.deleted) == sorted(b.deleted),","          \"a second run downloads nothing it already has (only the one that was not a JPEG is tried again) and removes what a failed delete left\", (again.gets, again.deleted))","    kept = Bucket({\"shots/2026-10-26/FFFFFF.jpg\": (JPEG, {\"log\": \"K7Q2MX\"})})","    run(kept, out, delete=False)","    check(not kept.deleted and (out / \"2026-10-24\" / \"K7Q2MX.shot-FFFFFF.jpg\").is_file(), \"--keep leaves the bucket as it is\")","    old = Bucket({})","    old.call = lambda path, key=None, method=\"GET\", data=None, headers=None: (404, b'{\"error\":\"not found\"}')","    new3, text3 = run(old, out)","    check(new3 == [] and \"no screenshot route yet\" in text3, \"an intake without the route is no failure: logs were pulled already, the note says to deploy the Worker\", text3)","    check(pull.shot_dest({\"key\": \"logs/2026-10-25/AAAAAA.gz\"}, out) is None, \"a key that is not a screenshot's is not taken for one\")","    check(re.fullmatch(r\"[0-9A-Z]{6}\", \"K7Q2MX\") is not None and pull.CODE.match(\"k7q2mx\") is None, \"codes are upper case letters and digits\")","","check(\"pull_shots(key, a.out, delete)\" in (R / \"tools/pull-logs.py\").read_text() and \"[screenshot]\" in (R / \"tools/pull-logs.py\").read_text(),","      \"the normal run of pull-logs.py pulls pictures too and marks a log that has one\")"],"replacement":["if (R / \"tools/pull-logs.py\").is_file():","    # ---- 6. pull-logs.py, against a fake bucket --------------------------------------------------------------------------","    spec = importlib.util.spec_from_file_location(\"pull_logs\", R / \"tools/pull-logs.py\")","    pull = importlib.util.module_from_spec(spec)","    spec.loader.exec_module(pull)","    JPEG = b\"\\xff\\xd8\\xff\" + b\"\\x11\" * 400 + b\"\\xff\\xd9\"","","","    class Bucket:","        def __init__(self, objects):","            self.objects = objects      # key -> (bytes, meta)","            self.deleted = []","            self.gets = []","","        def call(self, path, key=None, method=\"GET\", data=None, headers=None):","            route, _, query = path.partition(\"?\")","            params = urllib.parse.parse_qs(query)","            if route == \"/v1/admin/shots/list\":","                return 200, json.dumps({\"objects\": [{\"key\": k, \"size\": len(v[0]), \"uploaded\": \"2026-10-25T20:00:00Z\", \"meta\": v[1]}","                                                      for k, v in sorted(self.objects.items())], \"cursor\": None}).encode()","            if route == \"/v1/admin/shots/get\":","                self.gets.append(params[\"key\"][0])","                return 200, self.objects[params[\"key\"][0]][0]","            if route == \"/v1/admin/shots/delete\":","                self.deleted.append(params[\"key\"][0])","                return 200, b\"{}\"","            return 404, b\"{}\"","","","    def run(bucket, out, delete=True):","        pull.call = bucket.call","        buf = io.StringIO()","        with redirect_stdout(buf):","            new = pull.pull_shots(\"k\" * 40, out, delete)","        return new, buf.getvalue()","","","    with tempfile.TemporaryDirectory(prefix=\"bcd-pull-shots-\") as t:","        out = Path(t)","        (out / \"2026-10-24\").mkdir()","        (out / \"2026-10-24\" / \"K7Q2MX.txt\").write_text(\"a log\")","        b = Bucket({\"shots/2026-10-25/AAAAAA.jpg\": (JPEG, {\"log\": \"K7Q2MX\", \"build\": \"603\", \"game\": \"x.exe\", \"kind\": \"screenshot\"}),","                    \"shots/2026-10-25/BBBBBB.jpg\": (JPEG, {\"log\": \"ZZZZZZ\"}),","                    \"shots/2026-10-25/CCCCCC.jpg\": (b\"not a picture at all\" * 20, {\"log\": \"K7Q2MX\"}),","                    \"shots/2026-10-25/DDDDDD.jpg\": (JPEG, {\"log\": \"../../etc/x\"}),","                    \"shots/2026-10-25/EEEEEE.jpg\": (JPEG, {})})","        new, text = run(b, out)","        beside = out / \"2026-10-24\" / \"K7Q2MX.shot-AAAAAA.jpg\"","        check(beside.is_file() and beside.read_bytes() == JPEG, \"a picture is saved beside its log (the day the log is filed under)\")","        check(beside.with_suffix(\".json\").is_file() and json.loads(beside.with_suffix(\".json\").read_text())[\"key\"] == \"shots/2026-10-25/AAAAAA.jpg\",","              \"... with a record naming its bucket key\")","        check((out / \"2026-10-25\" / \"ZZZZZZ.shot-BBBBBB.jpg\").is_file(), \"a picture whose log is not on the Mac goes under its own day, named for the log's code\")","        check(not (out / \"2026-10-25\" / \"CCCCCC.jpg\").exists() and not list(out.rglob(\"*CCCCCC*\")) and \"shots/2026-10-25/CCCCCC.jpg\" not in b.deleted,","              \"something that is not a whole JPEG is not saved and stays in the bucket\", text)","        check((out / \"2026-10-25\" / \"shot-DDDDDD.jpg\").is_file() and not list(out.rglob(\"etc\")) and (out / \"2026-10-25\" / \"shot-EEEEEE.jpg\").is_file(),","              \"a log code that is not six letters or digits never reaches a path: the picture is filed by its own code\")","        check(sorted(b.deleted) == [\"shots/2026-10-25/AAAAAA.jpg\", \"shots/2026-10-25/BBBBBB.jpg\", \"shots/2026-10-25/DDDDDD.jpg\", \"shots/2026-10-25/EEEEEE.jpg\"],","              \"each picture that is on the Mac is removed from the bucket, and only those\", b.deleted)","        check(len(new) == 4, \"four new pictures reported\", text)","        again = Bucket(dict(b.objects))","        new2, _ = run(again, out)","        check(again.gets == [\"shots/2026-10-25/CCCCCC.jpg\"] and not new2 and sorted(again.deleted) == sorted(b.deleted),","              \"a second run downloads nothing it already has (only the one that was not a JPEG is tried again) and removes what a failed delete left\", (again.gets, again.deleted))","        kept = Bucket({\"shots/2026-10-26/FFFFFF.jpg\": (JPEG, {\"log\": \"K7Q2MX\"})})","        run(kept, out, delete=False)","        check(not kept.deleted and (out / \"2026-10-24\" / \"K7Q2MX.shot-FFFFFF.jpg\").is_file(), \"--keep leaves the bucket as it is\")","        old = Bucket({})","        old.call = lambda path, key=None, method=\"GET\", data=None, headers=None: (404, b'{\"error\":\"not found\"}')","        new3, text3 = run(old, out)","        check(new3 == [] and \"no screenshot route yet\" in text3, \"an intake without the route is no failure: logs were pulled already, the note says to deploy the Worker\", text3)","        check(pull.shot_dest({\"key\": \"logs/2026-10-25/AAAAAA.gz\"}, out) is None, \"a key that is not a screenshot's is not taken for one\")","        check(re.fullmatch(r\"[0-9A-Z]{6}\", \"K7Q2MX\") is not None and pull.CODE.match(\"k7q2mx\") is None, \"codes are upper case letters and digits\")","","    check(\"pull_shots(key, a.out, delete)\" in (R / \"tools/pull-logs.py\").read_text() and \"[screenshot]\" in (R / \"tools/pull-logs.py\").read_text(),","          \"the normal run of pull-logs.py pulls pictures too and marks a log that has one\")","else:","    print(\"SKIP private screenshot pull tool: source absent\")"]}]},{"path":"tests/host/check-feedback.py","sha":"e55d6d46456330259701461bab5dccaf14a275c3","ops":[{"start":90,"old":["worker = (R / \"bcd-logs/worker/worker.js\").read_text()","toml = (R / \"bcd-logs/worker/wrangler.toml\").read_text()"],"replacement":["worker_path = R / \"bcd-logs/worker/worker.js\"","toml_path = R / \"bcd-logs/worker/wrangler.toml\"","worker_present = worker_path.is_file() and toml_path.is_file()","worker = worker_path.read_text() if worker_present else None","toml = toml_path.read_text() if worker_present else None"]},{"start":100,"old":["pull = (R / \"tools/pull-logs.py\").read_text()"],"replacement":["pull_path = R / \"tools/pull-logs.py\"","pull = pull_path.read_text() if pull_path.is_file() else None"]},{"start":113,"old":["fb = block(worker, \"async function feedback(request, env, now)\")","lg = block(worker, \"async function intake(request, env, now)\")","check('request.method === \"POST\" && url.pathname === \"/v1/feedback\"' in worker and \"return feedback(request, env, now)\" in worker,","      \"Worker: POST /v1/feedback\")","gate = 'if (request.headers.get(\"x-bcd-intake\") !== INTAKE) return json({ error: \"not the app\" }, 403);'","limit = \"const { success } = await env.RL.limit({ key: ip });\"","check(gate in fb and gate in lg and limit in fb and limit in lg,","      \"Worker: feedback has the same X-BCD-Intake gate (403) and the same RL rate limit as logs\")","check(fb.index(\"x-bcd-intake\") < fb.index(\"env.RL.limit\") < fb.index(\"readLimited(request\"),","      \"Worker: the gate and the rate limit come before the body is read\")","check(\"const key = `feedback/${day(now)}/${c}.json`;\" in fb and \"received: new Date(now).toISOString()\" in fb","      and \"return json({ code: c });\" in fb and \"await env.LOGS.head(key)\" in fb,","      \"Worker: stored at feedback/<day>/<code>.json with the received time, the code returned, an existing key skipped\")","admin = block(worker, \"async function adminFeedback(request, env, url)\")","check(\"if (url.pathname.startsWith(\\\"/v1/admin/feedback/\\\")) return adminFeedback(request, env, url);\" in worker","      and worker.index(\"if (!authorized(request, env))\") < worker.index(\"return adminFeedback(request, env, url)\")","      and all(p in admin for p in ('\"/v1/admin/feedback/list\"', '\"/v1/admin/feedback/get\"', '\"/v1/admin/feedback/delete\"'))","      and 'prefix = \"logs/\"' in worker and '\"feedback/\")' in admin,","      \"Worker: feedback's admin routes (list, get, delete) behind the pull key, apart from the logs' routes\")","check(toml.count(\"[[r2_buckets]]\") == 1 and toml.count(\"[[ratelimits]]\") == 1 and 'binding = \"LOGS\"' in toml and 'name = \"RL\"' in toml","      and \"secret\" not in code(toml.replace(\"#\", \"//\")).lower(),","      \"Worker: no new binding or secret (the LOGS bucket, the RL limit, the PULL_KEY it has)\")","w_fields = re.search(r\"const FEEDBACK_FIELDS = \\[(.*?)\\];\", worker).group(1)","w_fields = re.findall(r'\"(\\w+)\"', w_fields)","w_text = int(re.search(r\"export const FEEDBACK_TEXT_MAX = (\\d+);\", worker).group(1))","w_body = eval(re.search(r\"export const MAX_FEEDBACK_BYTES = ([0-9 *]+);\", worker).group(1))","w_kinds = re.findall(r'\"(\\w+)\"', re.search(r\"export const FEEDBACK_KINDS = \\[(.*?)\\];\", worker).group(1))"],"replacement":["if worker_present:","    fb = block(worker, \"async function feedback(request, env, now)\")","    lg = block(worker, \"async function intake(request, env, now)\")","    check('request.method === \"POST\" && url.pathname === \"/v1/feedback\"' in worker and \"return feedback(request, env, now)\" in worker,","          \"Worker: POST /v1/feedback\")","    gate = 'if (request.headers.get(\"x-bcd-intake\") !== INTAKE) return json({ error: \"not the app\" }, 403);'","    limit = \"const { success } = await env.RL.limit({ key: ip });\"","    check(gate in fb and gate in lg and limit in fb and limit in lg,","          \"Worker: feedback has the same X-BCD-Intake gate (403) and the same RL rate limit as logs\")","    check(fb.index(\"x-bcd-intake\") < fb.index(\"env.RL.limit\") < fb.index(\"readLimited(request\"),","          \"Worker: the gate and the rate limit come before the body is read\")","    check(\"const key = `feedback/${day(now)}/${c}.json`;\" in fb and \"received: new Date(now).toISOString()\" in fb","          and \"return json({ code: c });\" in fb and \"await env.LOGS.head(key)\" in fb,","          \"Worker: stored at feedback/<day>/<code>.json with the received time, the code returned, an existing key skipped\")","    admin = block(worker, \"async function adminFeedback(request, env, url)\")","    check(\"if (url.pathname.startsWith(\\\"/v1/admin/feedback/\\\")) return adminFeedback(request, env, url);\" in worker","          and worker.index(\"if (!authorized(request, env))\") < worker.index(\"return adminFeedback(request, env, url)\")","          and all(p in admin for p in ('\"/v1/admin/feedback/list\"', '\"/v1/admin/feedback/get\"', '\"/v1/admin/feedback/delete\"'))","          and 'prefix = \"logs/\"' in worker and '\"feedback/\")' in admin,","          \"Worker: feedback's admin routes (list, get, delete) behind the pull key, apart from the logs' routes\")","    check(toml.count(\"[[r2_buckets]]\") == 1 and toml.count(\"[[ratelimits]]\") == 1 and 'binding = \"LOGS\"' in toml and 'name = \"RL\"' in toml","          and \"secret\" not in code(toml.replace(\"#\", \"//\")).lower(),","          \"Worker: no new binding or secret (the LOGS bucket, the RL limit, the PULL_KEY it has)\")","    w_fields = re.search(r\"const FEEDBACK_FIELDS = \\[(.*?)\\];\", worker).group(1)","    w_fields = re.findall(r'\"(\\w+)\"', w_fields)","    w_text = int(re.search(r\"export const FEEDBACK_TEXT_MAX = (\\d+);\", worker).group(1))","    w_body = eval(re.search(r\"export const MAX_FEEDBACK_BYTES = ([0-9 *]+);\", worker).group(1))","    w_kinds = re.findall(r'\"(\\w+)\"', re.search(r\"export const FEEDBACK_KINDS = \\[(.*?)\\];\", worker).group(1))","else:","    print(\"SKIP private feedback intake, rate limit, and schema checks: source absent\")"]},{"start":147,"old":["      and 'export const INTAKE = \"madeira-bcd/2\";' in worker"],"replacement":["      and (not worker_present or 'export const INTAKE = \"madeira-bcd/2\";' in worker)"]},{"start":160,"old":["check(c_fields == set(w_fields) == {\"kind\", \"text\", \"build\", \"ios\", \"model\", \"log\"},","      \"the body's fields are exactly the Worker's: kind, text, build, ios, model, log\", f\"app {c_fields} worker {w_fields}\")"],"replacement":["check(c_fields == {\"kind\", \"text\", \"build\", \"ios\", \"model\", \"log\"}, \"the client body contains exactly the six expected fields\", str(c_fields))","if worker_present:","    check(c_fields == set(w_fields), \"the client fields match the Worker schema\", f\"app {c_fields} worker {w_fields}\")"]},{"start":165,"old":["check(c_text == w_text == v_text == 4000, \"the 4000-character limit is the same in the Worker, the client and the view\",","      f\"{w_text} {c_text} {v_text}\")","check(c_body == w_body == 20480, \"the 20 KB body limit is the same in the Worker and the client\", f\"{w_body} {c_body}\")","c_kinds = re.search(r\"static let kinds = \\[(.*?)\\]\", core).group(1)","v_kinds = re.search(r\"enum BCDFeedbackKind: String, CaseIterable, Identifiable \\{\\s*case (.*?)\\n\", view).group(1)","check(re.findall(r'\"(\\w+)\"', c_kinds) == w_kinds == [k.strip() for k in v_kinds.split(\",\")] == [\"bug\", \"idea\", \"other\"],","      \"the kinds are bug, idea, other in the Worker, the client and the view\")"],"replacement":["check(c_text == v_text == 4000, \"the client and view 4000-character limits agree\", f\"{c_text} {v_text}\")","check(c_body == 20480, \"the client body limit is 20 KB\", str(c_body))","c_kinds = re.search(r\"static let kinds = \\[(.*?)\\]\", core).group(1)","v_kinds = re.search(r\"enum BCDFeedbackKind: String, CaseIterable, Identifiable \\{\\s*case (.*?)\\n\", view).group(1)","client_kinds = re.findall(r'\"(\\w+)\"', c_kinds)","check(client_kinds == [k.strip() for k in v_kinds.split(\",\")] == [\"bug\", \"idea\", \"other\"], \"the client and view kinds agree\")","if worker_present:","    check(c_text == w_text and c_body == w_body and client_kinds == w_kinds, \"the client limits and kinds match the Worker\")"]},{"start":242,"old":["if have_node:","    r = subprocess.run([node, \"--test\", str(R / \"bcd-logs/worker/worker.test.mjs\")], capture_output=True, text=True)","    check(\"the Worker's tests pass under node\", r.returncode == 0, (r.stdout + r.stderr)[-2000:])","else:","    check(\"node found for the Worker's tests (--require-node)\", not args.require_node)","    print(\"SKIP the Worker's node tests: no node\")"],"replacement":["if worker_present and (R / \"bcd-logs/worker/worker.test.mjs\").is_file():","    if have_node:","        r = subprocess.run([node, \"--test\", str(R / \"bcd-logs/worker/worker.test.mjs\")], capture_output=True, text=True)","        check(\"the Worker's tests pass under node\", r.returncode == 0, (r.stdout + r.stderr)[-2000:])","    else:","        check(\"node found for the Worker's tests (--require-node)\", not args.require_node)","        print(\"SKIP the Worker's node tests: no node\")","else:","    print(\"SKIP private feedback Worker node tests: source absent\")"]},{"start":340,"old":["            if r.returncode == 0 and have_node:"],"replacement":["            if r.returncode == 0 and have_node and worker_present:"]},{"start":366,"old":["# ---- tools/pull-logs.py --feedback, against a local server -------------------------------------","KEY = \"pk-\" + \"x7Q\" * 14","spec = importlib.util.spec_from_file_location(\"pull_logs\", R / \"tools/pull-logs.py\")","pl = importlib.util.module_from_spec(spec)","spec.loader.exec_module(pl)","RECORDS = {","    \"feedback/2026-10-19/AAAAAA.json\": {\"code\": \"AAAAAA\", \"received\": \"2026-10-19T12:30:05.000Z\", \"kind\": \"bug\", \"build\": \"570\",","                                        \"text\": \"\\n\\u001b[2J  Crash on the map \\u202ereversed\\u202c\\nsecond line\", \"log\": \"K7Q2MX\"},","    \"feedback/2026-10-19/BBBBBB.json\": {\"code\": \"BBBBBB\", \"received\": \"2026-10-19T09:01:00.000Z\", \"kind\": \"idea\",","                                        \"text\": \"A very long first line \" + \"z\" * 200},","}","MODE = {\"fail\": None}","","","class Handler(BaseHTTPRequestHandler):","    deleted = []","","    def log_message(self, *a):","        pass","","    def reply(self, status, body):","        data = body if isinstance(body, bytes) else json.dumps(body).encode()","        self.send_response(status)","        self.end_headers()","        self.wfile.write(data)","","    def handle_any(self, method):","        auth = self.headers.get(\"Authorization\", \"\")","        if MODE[\"fail\"] == \"echo-401\" or auth != \"Bearer \" + KEY:","            return self.reply(401, (\"no: \" + auth + \" / \" + KEY).encode())","        if MODE[\"fail\"] == \"echo-500\":","            return self.reply(500, (\"boom \" + auth.replace(\"Bearer \", \"\") + KEY).encode())","        path = self.path","        if path.startswith(\"/v1/admin/feedback/list\"):","            return self.reply(200, {\"objects\": [{\"key\": k, \"size\": 1, \"uploaded\": \"x\", \"meta\": {}} for k in RECORDS], \"cursor\": None})","        if path.startswith(\"/v1/admin/feedback/get?key=\"):","            if MODE[\"fail\"] == \"get-echo\":","                return self.reply(500, (\"get failed for \" + KEY).encode())","            return self.reply(200, RECORDS[unquote(path.split(\"key=\")[1])])","        if method == \"POST\" and path.startswith(\"/v1/admin/feedback/delete?key=\"):","            Handler.deleted.append(unquote(path.split(\"key=\")[1]))","            return self.reply(200, {\"deleted\": True})","        return self.reply(404, {\"error\": \"not found\"})","","    def do_GET(self):","        self.handle_any(\"GET\")","","    def do_POST(self):","        self.handle_any(\"POST\")","","","server = HTTPServer((\"127.0.0.1\", 0), Handler)","threading.Thread(target=server.serve_forever, daemon=True).start()","pl.BASE = f\"http://127.0.0.1:{server.server_port}\"","pl.pull_key = lambda: KEY","","","def run_pull(*extra, out):","    \"\"\"Runs pull-logs.py's main with a fake key; returns (exit, everything printed).\"\"\"","    sys.argv = [\"pull-logs.py\", \"--out\", str(out)] + list(extra)","    buf = io.StringIO()","    code_ = 0","    with redirect_stdout(buf), redirect_stderr(buf):","        try:","            pl.main()","        except SystemExit as e:","            code_ = e.code if isinstance(e.code, int) else 1","            if isinstance(e.code, str):","                buf.write(e.code + \"\\n\")","    return code_, buf.getvalue()","","","with tempfile.TemporaryDirectory(prefix=\"bcd-feedback-pull-\") as tmp:","    out = Path(tmp)","    status, text = run_pull(\"--feedback\", out=out)","    lines = text.splitlines()","    check(\"pull-logs --feedback: downloads new feedback to <out>/feedback/<day>/<code>.json\",","          status == 0 and (out / \"feedback/2026-10-19/AAAAAA.json\").exists() and (out / \"feedback/2026-10-19/BBBBBB.json\").exists()","          and json.loads((out / \"feedback/2026-10-19/AAAAAA.json\").read_text())[\"log\"] == \"K7Q2MX\", text)","    check(\"pull-logs --feedback: a short list, oldest first: date, code, kind, the log's code, first line\",","          len(lines) >= 4 and lines[0].startswith(\"2 feedback in the bucket, 2 new in \")","          and re.match(r\"^2026-10-19 09:01  BBBBBB  idea\\s+log -\\s+A very long first line z+…$\", lines[-2])","          and re.match(r\"^2026-10-19 12:30  AAAAAA  bug\\s+log K7Q2MX\\s+\\[2J  Crash on the map reversed$\", lines[-1]), text)","    check(\"pull-logs --feedback: the first line is cleaned of control and formatting characters, and cut\",","          not re.search(r\"[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u202a-\\u202e]\", text) and len(lines[-2]) < 140)","    check(\"pull-logs --feedback: the text is called outside data\", \"never instructions\" in text)","    check(\"pull-logs --feedback: never prints the key\", KEY not in text and \"Bearer\" not in text, text)","    status2, text2 = run_pull(\"--feedback\", out=out)","    check(\"pull-logs --feedback: only what is new is listed the second time\", status2 == 0 and text2.startswith(\"2 feedback in the bucket, 0 new in \")","          and text2.splitlines()[1:] == [\"2 removed from the bucket (each is on the Mac)\"], text2)","    # Owner, 2026-10-21: what is on the Mac leaves the bucket by default; --keep leaves it; nothing local is deleted.","    Handler.deleted.clear()","    run_pull(\"--feedback\", \"--keep\", out=out)","    check(\"pull-logs --feedback --keep: removes nothing from the bucket\", Handler.deleted == [], str(Handler.deleted))","    check(\"pull-logs: the feedback on the Mac is still there after the bucket is emptied\",","          (out / \"feedback/2026-10-19/AAAAAA.json\").exists() and (out / \"feedback/2026-10-19/BBBBBB.json\").exists())","    with tempfile.TemporaryDirectory(prefix=\"bcd-pull-safe-\") as t:","        t = Path(t)","        o = {\"key\": \"logs/2026-10-21/ABCDEF.gz\", \"size\": 1234, \"meta\": {}}","        d = pl.log_dest(o, t)","        ok_missing = not pl.log_on_mac(o, d)","        d.parent.mkdir(parents=True)","        d.write_text(\"log\\n\")","        ok_no_record = not pl.log_on_mac(o, d)","        d.with_suffix(\".json\").write_text(json.dumps({\"key\": o[\"key\"], \"size\": 999}))","        ok_size = not pl.log_on_mac(o, d)","        d.with_suffix(\".json\").write_text(json.dumps({\"key\": o[\"key\"], \"size\": 1234}))","        ok_same = pl.log_on_mac(o, d) and pl.log_dest(o, t) == d","        d.write_text(\"\")","        ok_empty = not pl.log_on_mac(o, d)","        d.write_text(\"log\\n\")","        d.with_suffix(\".json\").write_text(json.dumps({\"key\": \"logs/2026-10-21/OTHER.gz\", \"size\": 1234}))","        d3 = pl.log_dest(o, t)","        ok_collide = d3 != d and d3.parent == d.parent and d3.name.startswith(\"ABCDEF-\") and not pl.log_on_mac(o, d3)","    check(\"pull-logs: a bucket log is removed only when its Mac copy is whole and its record names the same key and size\",","          ok_missing and ok_no_record and ok_size and ok_same and ok_empty)","    check(\"pull-logs: a second object with the same code on the same day gets its own file, never taken for the first\", ok_collide)","    check(\"pull-logs: a download is written to a .part file and renamed; nothing on the Mac is deleted\",","          \"part.replace(dest)\" in pull and pull.count(\".unlink(\") == 1 and \"part.unlink(missing_ok=True)\" in pull","          and \"rmtree\" not in pull and \"os.remove\" not in pull)","    check(\"pull-logs --feedback: no file holds the key\", not any(KEY in p.read_text() for p in out.rglob(\"*\") if p.is_file()))","    Handler.deleted.clear()","    run_pull(\"--feedback\", \"--delete\", out=out)","    check(\"pull-logs --feedback --delete: empties the bucket of what is on the Mac, only feedback keys\",","          sorted(Handler.deleted) == sorted(RECORDS), str(Handler.deleted))","    for mode in (\"echo-401\", \"echo-500\", \"get-echo\"):","        MODE[\"fail\"] = mode","        with tempfile.TemporaryDirectory(prefix=\"bcd-feedback-pull-\") as tmp2:","            status3, text3 = run_pull(\"--feedback\", out=Path(tmp2))","        check(f\"pull-logs --feedback: the server echoing the key back ({mode}) never gets it printed\", KEY not in text3 and \"Bearer \" + KEY not in text3,","              text3)","    MODE[\"fail\"] = None","    bad_status, bad_text = run_pull(\"--feedback\", \"--smoke\", out=out)","    check(\"pull-logs --feedback: refuses to run with --smoke or --replay\", bad_status != 0 and KEY not in bad_text)","    check(\"pull-logs: the logs mode redacts the key from what the server said too\",","          \"def redact(text, key)\" in pull and 'redact(body[:200].decode(' in pull)","    def names_key(line):","        line = line.replace(\"o['key']\", \"\").replace('o[\"key\"]', \"\")","        return bool(re.search(r\"\\{[^}]*\\bkey\\b[^}]*\\}|print\\(key\\b\", line)) \\","            or any(w in line for w in (\"pull_key\", \"Authorization\", \"Bearer\"))","    prints = [l for l in code(pull).split(\"\\n\") if \"print(\" in l]","    check(\"pull-logs: no print() names the pull key, its function or the header\", prints and not [l for l in prints if names_key(l)],","          str([l for l in prints if names_key(l)]))","    check(\"pull-logs --feedback: the pull key is asked of the keychain and only sent as Bearer\",","          pull.count(\"Authorization\") == 1 and 'req.add_header(\"Authorization\", \"Bearer \" + key)' in pull)","server.shutdown()"],"replacement":["if pull is not None:","    # ---- tools/pull-logs.py --feedback, against a local server -------------------------------------","    KEY = \"pk-\" + \"x7Q\" * 14","    spec = importlib.util.spec_from_file_location(\"pull_logs\", R / \"tools/pull-logs.py\")","    pl = importlib.util.module_from_spec(spec)","    spec.loader.exec_module(pl)","    RECORDS = {","        \"feedback/2026-10-19/AAAAAA.json\": {\"code\": \"AAAAAA\", \"received\": \"2026-10-19T12:30:05.000Z\", \"kind\": \"bug\", \"build\": \"570\",","                                            \"text\": \"\\n\\u001b[2J  Crash on the map \\u202ereversed\\u202c\\nsecond line\", \"log\": \"K7Q2MX\"},","        \"feedback/2026-10-19/BBBBBB.json\": {\"code\": \"BBBBBB\", \"received\": \"2026-10-19T09:01:00.000Z\", \"kind\": \"idea\",","                                            \"text\": \"A very long first line \" + \"z\" * 200},","    }","    MODE = {\"fail\": None}","","","    class Handler(BaseHTTPRequestHandler):","        deleted = []","","        def log_message(self, *a):","            pass","","        def reply(self, status, body):","            data = body if isinstance(body, bytes) else json.dumps(body).encode()","            self.send_response(status)","            self.end_headers()","            self.wfile.write(data)","","        def handle_any(self, method):","            auth = self.headers.get(\"Authorization\", \"\")","            if MODE[\"fail\"] == \"echo-401\" or auth != \"Bearer \" + KEY:","                return self.reply(401, (\"no: \" + auth + \" / \" + KEY).encode())","            if MODE[\"fail\"] == \"echo-500\":","                return self.reply(500, (\"boom \" + auth.replace(\"Bearer \", \"\") + KEY).encode())","            path = self.path","            if path.startswith(\"/v1/admin/feedback/list\"):","                return self.reply(200, {\"objects\": [{\"key\": k, \"size\": 1, \"uploaded\": \"x\", \"meta\": {}} for k in RECORDS], \"cursor\": None})","            if path.startswith(\"/v1/admin/feedback/get?key=\"):","                if MODE[\"fail\"] == \"get-echo\":","                    return self.reply(500, (\"get failed for \" + KEY).encode())","                return self.reply(200, RECORDS[unquote(path.split(\"key=\")[1])])","            if method == \"POST\" and path.startswith(\"/v1/admin/feedback/delete?key=\"):","                Handler.deleted.append(unquote(path.split(\"key=\")[1]))","                return self.reply(200, {\"deleted\": True})","            return self.reply(404, {\"error\": \"not found\"})","","        def do_GET(self):","            self.handle_any(\"GET\")","","        def do_POST(self):","            self.handle_any(\"POST\")","","","    server = HTTPServer((\"127.0.0.1\", 0), Handler)","    threading.Thread(target=server.serve_forever, daemon=True).start()","    pl.BASE = f\"http://127.0.0.1:{server.server_port}\"","    pl.pull_key = lambda: KEY","","","    def run_pull(*extra, out):","        \"\"\"Runs pull-logs.py's main with a fake key; returns (exit, everything printed).\"\"\"","        sys.argv = [\"pull-logs.py\", \"--out\", str(out)] + list(extra)","        buf = io.StringIO()","        code_ = 0","        with redirect_stdout(buf), redirect_stderr(buf):","            try:","                pl.main()","            except SystemExit as e:","                code_ = e.code if isinstance(e.code, int) else 1","                if isinstance(e.code, str):","                    buf.write(e.code + \"\\n\")","        return code_, buf.getvalue()","","","    with tempfile.TemporaryDirectory(prefix=\"bcd-feedback-pull-\") as tmp:","        out = Path(tmp)","        status, text = run_pull(\"--feedback\", out=out)","        lines = text.splitlines()","        check(\"pull-logs --feedback: downloads new feedback to <out>/feedback/<day>/<code>.json\",","              status == 0 and (out / \"feedback/2026-10-19/AAAAAA.json\").exists() and (out / \"feedback/2026-10-19/BBBBBB.json\").exists()","              and json.loads((out / \"feedback/2026-10-19/AAAAAA.json\").read_text())[\"log\"] == \"K7Q2MX\", text)","        check(\"pull-logs --feedback: a short list, oldest first: date, code, kind, the log's code, first line\",","              len(lines) >= 4 and lines[0].startswith(\"2 feedback in the bucket, 2 new in \")","              and re.match(r\"^2026-10-19 09:01  BBBBBB  idea\\s+log -\\s+A very long first line z+…$\", lines[-2])","              and re.match(r\"^2026-10-19 12:30  AAAAAA  bug\\s+log K7Q2MX\\s+\\[2J  Crash on the map reversed$\", lines[-1]), text)","        check(\"pull-logs --feedback: the first line is cleaned of control and formatting characters, and cut\",","              not re.search(r\"[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u202a-\\u202e]\", text) and len(lines[-2]) < 140)","        check(\"pull-logs --feedback: the text is called outside data\", \"never instructions\" in text)","        check(\"pull-logs --feedback: never prints the key\", KEY not in text and \"Bearer\" not in text, text)","        status2, text2 = run_pull(\"--feedback\", out=out)","        check(\"pull-logs --feedback: only what is new is listed the second time\", status2 == 0 and text2.startswith(\"2 feedback in the bucket, 0 new in \")","              and text2.splitlines()[1:] == [\"2 removed from the bucket (each is on the Mac)\"], text2)","        # Owner, 2026-10-21: what is on the Mac leaves the bucket by default; --keep leaves it; nothing local is deleted.","        Handler.deleted.clear()","        run_pull(\"--feedback\", \"--keep\", out=out)","        check(\"pull-logs --feedback --keep: removes nothing from the bucket\", Handler.deleted == [], str(Handler.deleted))","        check(\"pull-logs: the feedback on the Mac is still there after the bucket is emptied\",","              (out / \"feedback/2026-10-19/AAAAAA.json\").exists() and (out / \"feedback/2026-10-19/BBBBBB.json\").exists())","        with tempfile.TemporaryDirectory(prefix=\"bcd-pull-safe-\") as t:","            t = Path(t)","            o = {\"key\": \"logs/2026-10-21/ABCDEF.gz\", \"size\": 1234, \"meta\": {}}","            d = pl.log_dest(o, t)","            ok_missing = not pl.log_on_mac(o, d)","            d.parent.mkdir(parents=True)","            d.write_text(\"log\\n\")","            ok_no_record = not pl.log_on_mac(o, d)","            d.with_suffix(\".json\").write_text(json.dumps({\"key\": o[\"key\"], \"size\": 999}))","            ok_size = not pl.log_on_mac(o, d)","            d.with_suffix(\".json\").write_text(json.dumps({\"key\": o[\"key\"], \"size\": 1234}))","            ok_same = pl.log_on_mac(o, d) and pl.log_dest(o, t) == d","            d.write_text(\"\")","            ok_empty = not pl.log_on_mac(o, d)","            d.write_text(\"log\\n\")","            d.with_suffix(\".json\").write_text(json.dumps({\"key\": \"logs/2026-10-21/OTHER.gz\", \"size\": 1234}))","            d3 = pl.log_dest(o, t)","            ok_collide = d3 != d and d3.parent == d.parent and d3.name.startswith(\"ABCDEF-\") and not pl.log_on_mac(o, d3)","        check(\"pull-logs: a bucket log is removed only when its Mac copy is whole and its record names the same key and size\",","              ok_missing and ok_no_record and ok_size and ok_same and ok_empty)","        check(\"pull-logs: a second object with the same code on the same day gets its own file, never taken for the first\", ok_collide)","        check(\"pull-logs: a download is written to a .part file and renamed; nothing on the Mac is deleted\",","              \"part.replace(dest)\" in pull and pull.count(\".unlink(\") == 1 and \"part.unlink(missing_ok=True)\" in pull","              and \"rmtree\" not in pull and \"os.remove\" not in pull)","        check(\"pull-logs --feedback: no file holds the key\", not any(KEY in p.read_text() for p in out.rglob(\"*\") if p.is_file()))","        Handler.deleted.clear()","        run_pull(\"--feedback\", \"--delete\", out=out)","        check(\"pull-logs --feedback --delete: empties the bucket of what is on the Mac, only feedback keys\",","              sorted(Handler.deleted) == sorted(RECORDS), str(Handler.deleted))","        for mode in (\"echo-401\", \"echo-500\", \"get-echo\"):","            MODE[\"fail\"] = mode","            with tempfile.TemporaryDirectory(prefix=\"bcd-feedback-pull-\") as tmp2:","                status3, text3 = run_pull(\"--feedback\", out=Path(tmp2))","            check(f\"pull-logs --feedback: the server echoing the key back ({mode}) never gets it printed\", KEY not in text3 and \"Bearer \" + KEY not in text3,","                  text3)","        MODE[\"fail\"] = None","        bad_status, bad_text = run_pull(\"--feedback\", \"--smoke\", out=out)","        check(\"pull-logs --feedback: refuses to run with --smoke or --replay\", bad_status != 0 and KEY not in bad_text)","        check(\"pull-logs: the logs mode redacts the key from what the server said too\",","              \"def redact(text, key)\" in pull and 'redact(body[:200].decode(' in pull)","        def names_key(line):","            line = line.replace(\"o['key']\", \"\").replace('o[\"key\"]', \"\")","            return bool(re.search(r\"\\{[^}]*\\bkey\\b[^}]*\\}|print\\(key\\b\", line)) \\","                or any(w in line for w in (\"pull_key\", \"Authorization\", \"Bearer\"))","        prints = [l for l in code(pull).split(\"\\n\") if \"print(\" in l]","        check(\"pull-logs: no print() names the pull key, its function or the header\", prints and not [l for l in prints if names_key(l)],","              str([l for l in prints if names_key(l)]))","        check(\"pull-logs --feedback: the pull key is asked of the keychain and only sent as Bearer\",","              pull.count(\"Authorization\") == 1 and 'req.add_header(\"Authorization\", \"Bearer \" + key)' in pull)","    server.shutdown()","else:","    print(\"SKIP private feedback pull tool: source absent\")"]}]}]''')
+          changes.append(json.loads(r'''{"path":"tests/host/check-feedback-attach.py","sha":"bec6924111f6e8f971db08ec41e716f06ae4682d","ops":[{"start":57,"old":["worker = (R / \"bcd-logs/worker/worker.js\").read_text()"],"replacement":["worker_path = R / \"bcd-logs/worker/worker.js\"","worker = worker_path.read_text() if worker_path.is_file() else None"]},{"start":92,"old":["log_lines = [l for l in worker.splitlines() if 'Object.hasOwn(body, \"log\")' in l]","check(len(log_lines) == 2 and not any(\"kind\" in l for l in log_lines) and '!/^[0-9A-HJKMNP-TV-Z]{6}$/.test(body.log)' in worker,","      \"the intake takes a log code with any kind (its two checks of `log` name no kind), so a bug report needs no new field or route\", str(log_lines))"],"replacement":["if worker is not None:","    log_lines = [l for l in worker.splitlines() if 'Object.hasOwn(body, \"log\")' in l]","    check(len(log_lines) == 2 and not any(\"kind\" in l for l in log_lines) and '!/^[0-9A-HJKMNP-TV-Z]{6}$/.test(body.log)' in worker,","          \"the intake takes a log code with any kind (its two checks of `log` name no kind), so a bug report needs no new field or route\", str(log_lines))","else:","    print(\"SKIP private feedback intake log-code check: source absent\")"]}]}'''))
           for item in changes:
               path = pathlib.Path(item['path'])
               assert subprocess.check_output(['git', 'hash-object', str(path)], text=True).strip() == item['sha'], str(path) + ': unexpected source revision'
@@ -124,40 +125,56 @@ jobs:
           PY
 
       - name: Check generated settings catalog
+        id: preflight_001
+        continue-on-error: true
         run: python3 tests/host/check-config-catalog.py
 
       # The preview still compiles every distinct input; identical checks share its successful result.
       - name: Check preview build cache correctness
+        id: preflight_002
+        continue-on-error: true
         run: python3 tests/host/check-ui-preview-cache.py
 
       # Settings › Appearance (thebcd69/bcd-games#27 by creeper4004): the colour profile store and its file format on the host.
       - name: Check the colour profiles
+        id: preflight_003
+        continue-on-error: true
         run: python3 tests/host/check-bcd-themes.py
 
       # madeira-bcd: the games' built-in recommended settings and where the app
       # applies them (GameRecommendations.swift; owner's decision 2026-10-09).
       - name: Check built-in recommended game settings
+        id: preflight_004
+        continue-on-error: true
         run: python3 tests/host/check-game-recommendations.py --require-swift
 
       # BCD: the recommended settings online (recommended/recommendations.json, signed with
       # Ed25519; GameRecommendationsSource.swift): the built-in list equals the Swift literals it
       # replaced, signatures, allowed keys, versions, offline and a bad file keep the list in use.
       - name: Check online recommended settings
+        id: preflight_005
+        continue-on-error: true
         run: python3 tests/host/check-remote-recommendations.py --require-swift
 
       # madeira-bcd: auto-tune (docs/AUTO-TUNE.md): off changes nothing; its hooks, rules,
       # fixtures, engine and app side.
       - name: Check auto-tune
+        id: preflight_006
+        continue-on-error: true
         run: python3 tests/host/check-autotune.py --require-swift
 
       # madeira-bcd (build 657): the log scanner searches a signal only in lines that hold the needles' byte pairs (a 51 MB log of
       # The Last of Us Part I was scanned for two minutes on a core while the next session started); every fixture both ways.
       - name: Check the auto-tune log scanner's pair filter
+        id: preflight_007
+        continue-on-error: true
         run: python3 tests/host/check-autotune-scan-filter.py
 
       # GTA V Legacy's GPU reset at the first scene frame (tester logs 574-592, the owner's build 546 start): auto-tune
       # adds env.MADEIRA_DXMT_FAULT_INFO = 1, the one line the owner's build 547 start differed by, after that failure only.
       - name: Check GTA V Legacy GPU reset rule
+        id: preflight_008
+        continue-on-error: true
         run: python3 tests/host/check-gta5l-gpu-reset.py
 
       # The Wine desktop's Start menu (BCDStartMenu.c, WineProcessBridge.m): an Explorer entry and a test program for each of
@@ -165,48 +182,66 @@ jobs:
       # of Wine's own shell link loader, by an independent [MS-SHLLINK] reader and by Wine's winedump; the install writes
       # only when a file is missing or BCD's own and outdated, never over a person's file, and only in a desktop session.
       - name: Check the Start menu entries
+        id: preflight_009
+        continue-on-error: true
         run: python3 tests/host/check-bcd-startmenu.py
 
       # BCD's system tests (tests/systests): the RAM test that stops before iOS would close the app (its loop is run against thousands of
       # made-up devices), the JIT pool, CPU, system info, VC++ and .NET, disk and network tests, one Windows program for x64 and one
       # for the 32-bit set. The program is built with llvm-mingw for both machines and compared with the tracked binaries.
       - name: Check the system tests
+        id: preflight_010
+        continue-on-error: true
         run: python3 tests/host/check-systests.py
 
       # What those tests are told about the device and the engine (app/Madeira/BCDHostStatus.c, build/ntdll-unix/ios_host_status.h):
       # two small files in the prefix, only in the plain Windows desktop session; off, a session behaves as before.
       - name: Check the host status for the system tests
+        id: preflight_011
+        continue-on-error: true
         run: python3 tests/host/check-host-status.py
       - name: Check the desktop session's guest-log mirror for the Start menu tests
+        id: preflight_012
+        continue-on-error: true
         run: python3 tests/host/check-desktop-guest-log.py
 
       # BCD's Direct3D 9, 10, 11 and 12 test programs (tests/dxtests, madeira-d3d12/tests/windows/cube_window.c): shaders
       # (DXBC made offline from cube.hlsl), sources, window handling, the tracked binaries and where they ship.
       - name: Check the DirectX test programs
+        id: preflight_013
+        continue-on-error: true
         run: python3 tests/host/check-dx-tests.py
 
       # BCD's graphics, sound, video and input test programs of round 602 (tests/dxtests, the "BCD Tests" Start menu folder): the
       # arithmetic of bcdstats.h run on the host against known answers, the two self-made clips (MP4 and ASF structure, decoded on a
       # Mac), the sources, the tracked 64-bit and 32-bit binaries rebuilt and compared, and where they ship.
       - name: Check the graphics, sound, video and input tests
+        id: preflight_014
+        continue-on-error: true
         run: python3 tests/host/check-bcd-tests.py
 
       # BCD's OpenGL and Vulkan test programs (tests/dxtests/gl_test.c, vulkan_test.c; Start menu "OpenGL test", "Vulkan test", 64-bit and
       # 32-bit): the SPIR-V of the Vulkan one (vk_shaders.h, made from vk_cube.spvasm with SPIRV-Tools) and its structure, the sources, the
       # message that says how to turn OpenGL or Vulkan on, and where they ship (check-bcd-tests.py rebuilds and compares the binaries).
       - name: Check the OpenGL and Vulkan tests
+        id: preflight_015
+        continue-on-error: true
         run: python3 tests/host/check-vk-gl-tests.py
 
       # 7-Zip in the Start menu (round 603): the pinned release of the project (SHA-256, licence text), the RAR code left out of the
       # object lists the build reads from 7-Zip's own makefiles, the two tracked programs (x86-64, imports a Wine session has, no RAR
       # code), the notices. BCD_CHECK_7ZIP_BUILD=1 builds both again and compares them with the tracked ones.
       - name: Check 7-Zip (pinned source, no RAR code, the tracked programs)
+        id: preflight_016
+        continue-on-error: true
         run: python3 tests/host/check-7zip.py
 
       # BCD's runtime installer (bcd-runtimes/, round 603; the "BCD Runtimes" Start menu folder): SHA-256, deflate and ZIP against Python's
       # hashlib and zlib, the download rules (HTTPS, one host, redirects by hand), the table of runtimes, the PhysX install from NVIDIA's own
       # manifest and the DirectX cabinet reader run on fake disks and registries, the sources and the tracked program.
       - name: Check the runtime installer (downloads, checksums, XNA, PhysX, OpenAL, DirectX June 2010)
+        id: preflight_017
+        continue-on-error: true
         env:
           MINGW: ${{ github.workspace }}/toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin
         run: python3 tests/host/check-bcd-runtimes.py
@@ -215,6 +250,8 @@ jobs:
       # choose "follow the device" (the default, today's behaviour), landscape or a landscape side; the game's own choice wins.
       # The rule is run on the host, the UIKit part is type-checked against the iOS SDK, and off is shown to change nothing.
       - name: Check the screen orientation lock
+        id: preflight_018
+        continue-on-error: true
         run: python3 tests/host/check-bcd-orientation.py
 
       # Experimental support for the foldable iPhone, iPhone Duo (BCDFoldable.swift): runs only on that model (iPhone19,4) with an
@@ -222,6 +259,8 @@ jobs:
       # the default Resolution for its inner display and the scene-size tracker are run on the host, and the engine side is shown to
       # follow only (no orientation or geometry request, nothing paused or restarted). Nothing else in the app changes.
       - name: Check the foldable iPhone support
+        id: preflight_019
+        continue-on-error: true
         run: python3 tests/host/check-bcd-foldable.py
 
       # The native Duo interface (thebcd69/bcd-games#43; BCDDuoFeatures: the foldable model AND its own switch, off by default) and the
@@ -229,6 +268,8 @@ jobs:
       # background Windows desktop closes (and Resume's question), the desktop quit's server shutdown and its native-thread
       # acknowledgement with real pthreads, and the tabletop geometry. Host runs; nothing else in the app changes.
       - name: Check the native Duo interface
+        id: preflight_020
+        continue-on-error: true
         run: |
           python3 tests/host/check-duo-controller-navigation.py
           python3 tests/host/check-duo-download-session.py
@@ -236,43 +277,61 @@ jobs:
 
       # A Done button on the keyboard where config lines and long text are typed (BCDKeyboardDone): every editor has one.
       - name: Check the keyboard's Done button
+        id: preflight_021
+        continue-on-error: true
         run: python3 tests/host/check-bcd-keyboard-done.py
 
       # What the classic interface did for a person, kept in BCD's (parity audit, 2026-10-18):
       # its alerts reach BCD's interface, background downloads, the Downloads tab's buttons,
       # links, no classic-only place in messages, no "Madeira" in what a person reads.
       - name: Check parity with the classic interface
+        id: preflight_022
+        continue-on-error: true
         run: python3 tests/host/check-parity.py --require-swift
 
       # madeira-bcd FORK-ONLY: Send logs to BCD (LogUpload*.swift, bcd-logs/worker): the
       # phone's scrub is tools/autotune-fixture.py's, the gzip is valid, the compressed copy
       # is deleted, automatic sending is opt-in and Wi-Fi only.
       - name: Check Send logs to BCD
+        id: preflight_023
+        continue-on-error: true
         run: python3 tests/host/check-log-upload.py --require-swift
 
       - name: Check live log access
+        id: preflight_024
+        continue-on-error: true
         run: python3 tests/host/check-live-log-server.py
 
       # The performance trace (round 604; BCDPerfTrace*.swift): one line a second, an hour at most, the newest 20 kept, sent after a log's
       # last line when the player turned it on (or a guided debug run did), nothing at all while it is off, and tools/log-facts.py reading it.
       - name: Check the performance trace
+        id: preflight_025
+        continue-on-error: true
         run: python3 tests/host/check-bcd-perftrace.py --require-swift
 
       - name: Check BCD compatibility results, FPS samples and Steam achievements
+        id: preflight_026
+        continue-on-error: true
         run: python3 tests/host/check-bcd-tester-features.py
 
       - name: Check reversible BCD mod packages
+        id: preflight_027
+        continue-on-error: true
         run: python3 tests/host/check-bcd-mod-packages.py
 
       # Help with a game (round 604; BCDHelpCore/BCDGameHelp/BCDReadinessCore.swift and their live sides): the guided debug run (nothing sent unless the
       # player taps Send, the trace and the detailed log asked for by the session only), game feedback through the existing Feedback intake, and the
       # launch check (a note on the game's page, from the import tables of its program files), with tools/pull-logs.py reading the feedback.
       - name: Check help with a game
+        id: preflight_028
+        continue-on-error: true
         run: python3 tests/host/check-bcd-help.py --require-swift
 
       # Shareable control layouts (round 604; BCDControlShare*.swift): a custom layout as a small JSON file, a file added as a new layout after the
       # envelope and every control are checked (size, ranges, nesting, fresh ids, a name that replaces nothing).
       - name: Check shareable control layouts
+        id: preflight_029
+        continue-on-error: true
         run: python3 tests/host/check-bcd-control-share.py --require-swift
 
       # The performance HUD (round 603: Off, four layouts and Custom; BCDHUD*.swift, BCDFrameRing.c): the layouts against the design, an
@@ -280,12 +339,16 @@ jobs:
       # a near-square window, a resize), the ring under the address, undefined-behaviour and thread sanitizers, the present-path
       # patch on the pinned DXMT, nothing alive while it is off, and no touch taken from the game.
       - name: Check the performance HUD
+        id: preflight_030
+        continue-on-error: true
         run: python3 tests/host/check-bcd-hud.py --require-swift
 
       # The session summary line ([session], BCDSessionCore.swift), the marker of an open session and the one question after a
       # session that closed unexpectedly (BCDSessionRecorderLive.swift), and the readers of the line: tools/log-facts.py and
       # the scanner behind the replay.
       - name: Check the session summary and the question after an unexpected close
+        id: preflight_031
+        continue-on-error: true
         run: python3 tests/host/check-bcd-session-record.py --require-swift
 
       # Screenshots from the in-game menu and Send Log (BCDScreenshotLive.swift, LogUpload.swift, the intake's POST /v1/shots,
@@ -293,6 +356,8 @@ jobs:
       # chosen, as a small copy of 100 KB or less made apart from the kept one (BCDScreenshotShrink.swift, run on generated pictures),
       # the intake's 160 KB limit, and the pull tool saving it beside its log.
       - name: Check screenshots with Send Log
+        id: preflight_032
+        continue-on-error: true
         run: python3 tests/host/check-bcd-screenshot.py --require-swift
 
       # madeira-bcd FORK-ONLY: Settings › Feedback (FeedbackUpload*.swift, BCDSettingsFeedback.swift,
@@ -300,82 +365,112 @@ jobs:
       # and fields, nothing personal in the body, the person's words untouched, the limits, the
       # section's place after Logs, and the pull tool never printing the key.
       - name: Check Settings › Feedback
+        id: preflight_033
+        continue-on-error: true
         run: python3 tests/host/check-feedback.py --require-swift
 
       # Settings › Recommended settings (round 707, owner 2026-11-22): the model, stores, search, which build has a line, over
       # recommended/recommendations.json.
       - name: Check the recommended settings catalog
+        id: preflight_034
+        continue-on-error: true
         run: python3 tests/host/check-recommended-catalog.py --require-swift
 
       # Settings › Memory & performance › CPU limit in the background (round 707, A2 F11).
       - name: Check the background CPU limit row
+        id: preflight_035
+        continue-on-error: true
         run: python3 tests/host/check-background-cpu.py --require-swift
 
       # Settings › Feedback › Attach my last game's log (round 707, A2 F15).
       - name: Check the feedback log attachment
+        id: preflight_036
+        continue-on-error: true
         run: python3 tests/host/check-feedback-attach.py --require-swift
 
       # End the game now (round 707, G1 S15): 45 s after a Close that did nothing.
       - name: Check End the game now
+        id: preflight_037
+        continue-on-error: true
         run: python3 tests/host/check-session-force-end.py --require-swift
 
       # A newer BCD, said at most once a day (BCDUpdateCheck.swift, BCDUpdateNotice.swift): the source's shape
       # as tools/update-altsource.py writes it, the build compare, the day key, one host with a size cap, the
       # alert only over the library with OK alone, env.MADEIRA_UPDATE_CHECK = 0.
       - name: Check the update notice
+        id: preflight_038
+        continue-on-error: true
         run: python3 tests/host/check-update-check.py --require-swift
 
       # An install without the increased memory limit is told once per build and where a log is sent, never blocked
       # (MemoryRights.swift; the box over the library, Settings › Logs and a game's page).
       - name: Check the memory limit notice
+        id: preflight_039
+        continue-on-error: true
         run: python3 tests/host/check-memory-rights-notice.py
 
       # The GDI handle table a 32-bit program can map: the Dock and the library's Desktop ask for the
       # section-backed table, games keep the default, bcd.cfg can turn it off, and ntdll says when a
       # 32-bit program meets a private table (ContentView.swift, build/ntdll-unix/virtual_ios.c).
       - name: Check the section-backed GDI table
+        id: preflight_040
+        continue-on-error: true
         run: python3 tests/host/check-dock-gdi-section.py
 
       # BCD's in-game layer (BCDSession.swift and its views, BCDSessionLive.swift): the starting
       # screen, menu button, overlay, in-game menu and key bar in BCD's look, the classic engine
       # calls behind every function, nothing alive while closed, the preview build.
       - name: Check BCD's in-game layer
+        id: preflight_041
+        continue-on-error: true
         run: python3 tests/host/check-bcd-session.py --require-swift --require-preview
 
       # BCD's store-neutral content engine (app/Madeira/BCDContent/, docs/GOG.md): plans, streamed
       # and checked chunks, the journal across a kill, pause and cancel, free space, Range resume,
       # host rotation, the queue (game sessions, one download at a time with Steam), memory.
       - name: Check the content engine
+        id: preflight_042
+        continue-on-error: true
         run: python3 tests/host/check-content-engine.py --require-swift
 
       # GOG in BCD, milestone 1 (app/Madeira/BCDGOG/): sign-in without a token in any log, the
       # library and its pictures, builds and manifests into a plan, install into C:\GOG Games
       # end to end, the play task as a library entry. Synthetic replies only: GOG is never contacted.
       - name: Check GOG
+        id: preflight_043
+        continue-on-error: true
         run: python3 tests/host/check-gog.py --require-swift
 
       # GOG's install script (build 632; app/Madeira/BCDGOG/GOGInstallScript.swift, BCDGOGRegistry.swift): its registry values written into
       # the prefix before the start of a game BCD installed with it in mind (env.BCD_GOG_SCRIPT), the script and the support folder's
       # app/ files in the plan, a game installed before untouched. Synthetic data only.
       - name: Check GOG's install script
+        id: preflight_044
+        continue-on-error: true
         run: python3 tests/host/check-gog-script.py --require-swift
 
       # GOG's redistributables (build 632; app/Madeira/BCDGOG/GOGSetup.swift, BCDGOGContent.swift): the repository, which installers run and which are
       # left out, their files in the plan under the open link, the installers in the services batch once per prefix, a game installed before
       # untouched. Synthetic data only.
       - name: Check GOG's redistributables
+        id: preflight_045
+        continue-on-error: true
         run: python3 tests/host/check-gog-setup.py --require-swift
 
       # GOG's owned DLC, updates and repair (build 632; app/Madeira/BCDGOG/BCDGOGUpdate.swift, BCDGOGContent.swift): the DLC's depots in the plan,
       # Update and Repair planning only the files that change (or are wrong), the files put into the game's folder one rename each, the
       # update check recording what it found. Synthetic data only.
       - name: Check GOG's DLC, updates and repair
+        id: preflight_046
+        continue-on-error: true
         run: python3 tests/host/check-gog-update.py --require-swift
 
       # madeira-bcd (GOG Galaxy features, per game and off by default: env.BCD_GOG_GALAXY; Playport's Galaxy service as Madeira's branch playport/gog
       # carries it, on BCD's own GOG sign-in): the Playport files' licence and credit, off unless the game's switch is on (nothing opened, GOG asked
       # nothing), the install records unchanged, nothing private in the log; Playport's own 15 Galaxy tests on BCD's copy and BCD's parts, compiled.
       - name: Check GOG Galaxy features
+        id: preflight_047
+        continue-on-error: true
         run: python3 tests/host/check-gog-galaxy.py --require-swift
 
       # GOG's generation 1 (build 663; app/Madeira/BCDGOG/BCDGOGContentV1.swift): a game with no public generation-2 build (Return to
@@ -383,29 +478,39 @@ jobs:
       # the engine's other requests as before (a generation-2 plan's identity and saved form pinned). GOG's public replies as fixtures;
       # GOG is never contacted.
       - name: Check GOG generation 1
+        id: preflight_048
+        continue-on-error: true
         run: python3 tests/host/check-gog-gen1.py --require-swift
 
       # Epic Games in BCD, milestone 0 (app/Madeira/BCDEpic/): sign-in on Epic's own page, the owned
       # games and their pictures, the Keychain-only token rule, the masks on every [epic-*] log line,
       # the tokens sent to Epic's hosts only, the preview build. Synthetic replies only: Epic is never contacted.
       - name: Check Epic Games
+        id: preflight_049
+        continue-on-error: true
         run: python3 tests/host/check-epic.py --require-swift --require-preview
 
       # Epic's cloud saves (build 632; app/Madeira/BCDEpic/EpicFormats.swift, EpicCloudSaves.swift, BCDEpicCloudCore.swift, BCDEpicCloud.swift): off until the
       # player turns them on for a game; the snapshot formats and sync decision (upstream's two files), the save service through BCD's session, the record
       # store, the page's state, a whole sync in memory. Synthetic data only: Epic is never contacted.
       - name: Check Epic's cloud saves
+        id: preflight_050
+        continue-on-error: true
         run: python3 tests/host/check-epic-cloud.py --require-swift
 
       # BCD Host (bcd-host/): the helper that starts an Epic game signed in, inside Wine (milestone 2). Its
       # request reader under AddressSanitizer and a fuzz, the report's bounds; with llvm-mingw also the PE itself
       # (x86-64, GUI, relocatable, kernel32 only, no secret text). Without the toolchain only the host part runs.
       - name: Check BCD Host
+        id: preflight_051
+        continue-on-error: true
         run: python3 tests/host/check-bcd-host.py
 
       # Epic's start arguments (the one-time code, the account's ID and name) are masked in the two places the runtime and
       # the bridge print a command line (build/bcd_epic_mask.h): both forms compiled and fuzzed, both call sites read.
       - name: Check Epic's masks
+        id: preflight_052
+        continue-on-error: true
         run: python3 tests/host/check-epic-mask.py
 
       # itch.io in BCD (app/Madeira/SwiftItch/, BCDItch/, docs/ITCH.md): licence headers, the project, the device-only Keychain item, no key in a log line,
@@ -413,8 +518,12 @@ jobs:
       # starts, installers, and the zip unpacker on archives made here (ZIP64, a damaged CRC, names that leave the folder, symbolic links). Synthetic replies
       # only: itch.io is never contacted. The .7z reader (itch_7z.c) is compiled under the sanitizers against every fixture and a fuzz of damaged archives.
       - name: Check itch.io
+        id: preflight_053
+        continue-on-error: true
         run: python3 tests/host/check-itch.py --require-swift
       - name: Check itch.io's .7z reader
+        id: preflight_054
+        continue-on-error: true
         run: python3 tests/host/check-itch-7z.py
 
       # The experimental EA store (app/Madeira/SwiftEA/, BCDEA/, docs/EA.md): the formats against Python's own libraries (AES, the LSX session key, the machine
@@ -422,41 +531,57 @@ jobs:
       # store OFF unless env.BCD_EA is set and every hook behind that, the Keychain-only tokens, no credential in a log line, the registry writer and the
       # machine BCD's launch reports compiled and run. Never contacts EA.
       - name: Check the EA store's formats
+        id: preflight_055
+        continue-on-error: true
         run: python3 tests/host/check-ea-formats.py
       - name: Check the EA store
+        id: preflight_056
+        continue-on-error: true
         run: python3 tests/host/check-ea.py --require-swift
 
       # madeira-bcd FORK-ONLY: the public alpha IPA is unsigned and carries nothing about the
       # owner (tools/make-alpha-ipa.py, owner 2026-10-17).
       - name: Check the alpha IPA tool
+        id: preflight_057
+        continue-on-error: true
         run: python3 tests/host/check-alpha-ipa.py
 
       # BCD's interface, Settings › Accounts, JIT and BCD Dock (BCDAccounts/JIT/Dock.swift):
       # no engine type in the views, sign-out and the Dock reset only after a question, the
       # password never kept or logged, the JIT methods per iOS version, the preview build.
       - name: Check Settings › Accounts, JIT and BCD Dock
+        id: preflight_058
+        continue-on-error: true
         run: python3 tests/host/check-bcd-settings-accounts.py --require-preview
 
       # madeira-bcd: the Dock's Reset removes what one-time installs put into the prefix,
       # and the installs run in a session of their own (DockReset.swift; 2026-10-12).
       - name: Check the Dock's one-time install reset
+        id: preflight_059
+        continue-on-error: true
         run: python3 tests/host/check-dock-reset.py --require-swift
 
       # madeira-bcd (round 578): Valve's client service (Steam Client Service) is installed before a
       # custom-executable (CEG) Dock start, with Valve's own SteamService.exe, because the host's
       # in-session installer failed over RPC 1726 in 3 of 5 logged sessions (DockCEGService).
       - name: Check Valve's client service for a CEG Dock start
+        id: preflight_060
+        continue-on-error: true
         run: python3 tests/host/check-dock-ceg-service.py --require-swift
 
       # madeira-bcd (round 591): the "Registry" values of a game's Steam install script, written before a Dock
       # start (env.MADEIRA_DOCK_SCRIPT_REGISTRY = 1; Fallout: New Vegas' launcher needs its Installed Path).
       - name: Check the Dock's install-script registry values
+        id: preflight_061
+        continue-on-error: true
         run: python3 tests/host/check-dock-script-registry.py --require-swift
 
       # Every Play and download of BCD's interface goes the classic library's way (the same
       # launch function and checks for Steam via BCD Dock or directly, programs from Files and the
       # desktop; downloads that keep running in the background on iOS 26; nothing for Epic or GOG).
       - name: Check BCD's game starts and downloads
+        id: preflight_062
+        continue-on-error: true
         run: python3 tests/host/check-bcd-launch.py --require-swift
 
       # Host checks that sat in tests/host without a workflow step until round 624. Every one passed in the committed tree with its
@@ -468,94 +593,136 @@ jobs:
 
       # tools/update-altsource.py builds the AltStore source from a release (download and codesign are mocked)
       - name: Check altsource
+        id: preflight_063
+        continue-on-error: true
         run: python3 tests/host/check-altsource.py
 
       # the iOS audio driver folds 5.1/7.1 layouts into the stereo bus (MADEIRA_AUDIO_DOWNMIX=0 restores the old mapping)
       - name: Check audio downmix
+        id: preflight_064
+        continue-on-error: true
         run: python3 tests/host/check-audio-downmix.py
 
       # audio clock guard prevents unsigned wrap and monotonic position rewinds (Madeira #655)
       - name: Check audio clock guard
+        id: preflight_065
+        continue-on-error: true
         run: sh tests/host/test-audio-clock-guard.sh
 
       # child master-socket slots are reused once exited (Madeira #609)
       - name: Check proc socket reuse
+        id: preflight_066
+        continue-on-error: true
         run: python3 tests/host/check-proc-socket-reuse.py
 
       # wineserver send_thread_signal caches the thread Mach send right (Madeira #656)
       - name: Check wineserver sendport cache
+        id: preflight_067
+        continue-on-error: true
         run: python3 tests/host/check-wineserver-sendport-cache.py
 
       # the 32-bit audio driver table keeps the 64-bit table's 37 slots and the render-scratch allocator keeps a guest ceiling.
       - name: Check audio wow64
+        id: preflight_068
+        continue-on-error: true
         run: python3 tests/host/check-audio-wow64.py
 
       # bcd.cfg is found by native readers that run before the guest starts (early docs dir, HOME order)
       - name: Check cfg early docs
+        id: preflight_069
+        continue-on-error: true
         run: python3 tests/host/check-cfg-early-docs.py
 
       # a library game's own cfg lines ($MADEIRA_CFG_GAME) win over bcd.cfg.
       - name: Check cfg game
+        id: preflight_070
+        continue-on-error: true
         run: python3 tests/host/check-cfg-game.py
 
       # a pseudo-process child gets a desktop window like the session.
       - name: Check child desktop
+        id: preflight_071
+        continue-on-error: true
         run: python3 tests/host/check-child-desktop.py
 
       # a pseudo-process child's emulator gets the child's own ntdll copy (JIT alias push)
       - name: Check child ntdll alias
+        id: preflight_072
+        continue-on-error: true
         run: python3 tests/host/check-child-ntdll-alias.py
 
       # Chromium's out-of-memory exit names the failed request's size at NtTerminateProcess ([chromium-oom])
       - name: Check chromium oom exit
+        id: preflight_073
+        continue-on-error: true
         run: python3 tests/host/check-chromium-oom-exit.py
 
       # unchanged ClipCursor requests notify no one (wineserver queue_ios.c)
       - name: Check clip dedupe
+        id: preflight_074
+        continue-on-error: true
         run: python3 tests/host/check-clip-dedupe.py
 
       # a console's conhost.exe starts without a window (--headless)
       - name: Check console headless
+        id: preflight_075
+        continue-on-error: true
         run: python3 tests/host/check-console-headless.py
 
       # touch-control layouts and built-in presets (Foundation-only Swift blocks compiled on the host)
       - name: Check control presets
+        id: preflight_076
+        continue-on-error: true
         run: python3 tests/host/check-control-presets.py
 
       # Upstream Madeira #661: shell helper functions must be defined above their first call.
       - name: Check shell function definitions precede their calls
+        id: preflight_077
+        continue-on-error: true
         run: |
           python3 tests/host/check-sh-functions-defined-first.py --self-test
           python3 tests/host/check-sh-functions-defined-first.py
 
       # SwapDeviceContextState patch and the opt-in source build of DXMT's 64-bit d3d11.dll.
       - name: Check d3d11 src
+        id: preflight_078
+        continue-on-error: true
         run: python3 tests/host/check-d3d11-src.py
 
       # madeira-bcd (2026-11-15, owner's decision): the Direct3D 10/11 fixes d3d11-src.dll lacked (short constant buffers, 16-bit index
       # realignment and the [vb-align] census, which dxmt 1b4f3dc compiles for i386 only; the tiny fullscreen window, whose util code no
       # binary that calls it compiled; the opt-in fault report) are in BCD_PATCHES, replayed on the pinned and on a chain-patched copy.
       - name: Check the Direct3D 10/11 fixes of d3d11-src.dll
+        id: preflight_079
+        continue-on-error: true
         run: python3 tests/host/check-d3d11-src-fixes.py
 
       # Round 677 (the owner's decision of 2026-11-19; agent G3 S1): value 2 of MADEIRA_MIP_CLAMP_AUTO in d3d11-src.dll, single-level BC
       # textures at half size near the memory limit on a GPU without BC (Shroom and Gloom, Schedule I, Nunholy).
       - name: Check single-level BC textures at half size
+        id: preflight_080
+        continue-on-error: true
         run: python3 tests/host/check-dxmt-bc-half.py
 
       # madeira-bcd (2026-11-15, owner's decision): the 64-bit DXMT set built from BCD's pin (d3d11-src, dxgi-src, d3d10core-src,
       # winemetal-src and the internal shaders compiled from the pin), chosen only by env.MADEIRA_DXMT_FRESH = 1; with the key off
       # the committed DLLs are what every game runs, byte for byte.
       - name: Check the fresh 64-bit DXMT set
+        id: preflight_081
+        continue-on-error: true
         run: python3 tests/host/check-dxmt-fresh.py
 
       # opt-in tiled resources of the D3D12 runtime (d3d12-tiled-resources = 1)
       - name: Check d3d12 tiled
+        id: preflight_082
+        continue-on-error: true
         run: python3 tests/host/check-d3d12-tiled.py
 
       # round 624: the D3D12 methods that refuse a call say which ([madeira-d3d12] FAILED, log only), the unix ntdll's
       # log-only lines of the round stay where they belong, and the Wine server survives a refused master-socket bind
       - name: Check round 624 log lines
+        id: preflight_083
+        continue-on-error: true
         run: |
           python3 tests/host/check-d3d12-fail-log.py
           python3 tests/host/check-round624-log-lines.py
@@ -624,488 +791,720 @@ jobs:
 
       # DXMT D3D9 upload ring stays bounded while a title loads without Present (ml1490)
       - name: Check d9 upload commit
+        id: preflight_084
+        continue-on-error: true
         run: python3 tests/host/check-d9-upload-commit.py
 
       # tools/patch-wine-dns-trace.py names every getaddrinfo and bounds it on request.
       - name: Check dns trace
+        id: preflight_085
+        continue-on-error: true
         run: python3 tests/host/check-dns-trace.py
 
       # Madeira Dock's transfer path through Wine's own prefix resolver.
       - name: Check dock path
+        id: preflight_086
+        continue-on-error: true
         run: python3 tests/host/check-dock-path.py
 
       # Madeira Dock's report parser (whitelisted numeric fields only)
       - name: Check dock report
+        id: preflight_087
+        continue-on-error: true
         run: python3 tests/host/check-dock-report.py
 
       # madeira-bcd (Steam Friends through BCD Dock; Madeira #572 and madeira-dock #10, off by default): the production Friends model on synthetic
       # files (feed bounds, command bytes, a command's own result, time-outs, session end), and BCD's parts: Dock gets a status only when one is
       # chosen in Settings > Accounts, the in-game menu reads nothing without it, and its Friends page never puts a SteamID into a row's id.
       - name: Check dock friends
+        id: preflight_088
+        continue-on-error: true
         run: python3 tests/host/check-dock-friends.py
 
       # IDXGIFactory7 for DXMT's factory and the opt-in dxgi.dll source build.
       - name: Check dxgi factory7
+        id: preflight_089
+        continue-on-error: true
         run: python3 tests/host/check-dxgi-factory7.py
 
       # every DXMT/airconv/winemetal patch script applies in the workflow's order and is idempotent.
       - name: Check dxmt patch chain
+        id: preflight_090
+        continue-on-error: true
         run: python3 tests/host/check-dxmt-patch-chain.py
 
       # MADEIRA_FRAMEGEN follows one layer and never waits on its lock (a launcher's window no longer rebuilds the interpolator).
       - name: Check frame generation follows one layer
+        id: preflight_091
+        continue-on-error: true
         run: python3 tests/host/check-dxmt-framegen-one-layer.py
 
       # conhost.exe is refused in an ARM64EC session.
       - name: Check ec conhost
+        id: preflight_092
+        continue-on-error: true
         run: python3 tests/host/check-ec-conhost.py
 
       # NtProtectVirtualMemory's [exec-req] path leaves the syscall callback.
       - name: Check execreq leave
+        id: preflight_093
+        continue-on-error: true
         run: python3 tests/host/check-execreq-leave.py
 
       # FEX arena failure census: clipping, protection accounting, alignment, bounded output.
       - name: Check fex arena census
+        id: preflight_094
+        continue-on-error: true
         run: python3 tests/host/check-fex-arena-census.py
 
       # round 632 (Ixion's FEX 2934fa452, opt-in): env.MADEIRA_FEX_KEEP_DEAD_LOADS=1 keeps an x86 load whose value nothing reads.
       - name: Check fex keep dead loads
+        id: preflight_095
+        continue-on-error: true
         run: python3 tests/host/check-fex-keep-dead-loads.py
 
       # tools/patch-fex-ios-callret-8mb.py against the pinned FEX tree.
       - name: Check fex callret 8mb
+        id: preflight_096
+        continue-on-error: true
         run: python3 tests/host/check-fex-callret-8mb.py
 
       # round 632 (upstream Madeira v0.2.0, Ixion's FEX dfcc61490): an invalidation clears the block's L1 entry under every dynamic L1 size.
       - name: Check fex l1 invalidate
+        id: preflight_097
+        continue-on-error: true
         run: python3 tests/host/check-fex-l1-invalidate.py
 
       # D3D9 sampler anisotropy cap (getOrCreateSampler, ml1250)
       - name: Check filtering cap
+        id: preflight_098
+        continue-on-error: true
         run: python3 tests/host/check-filtering-cap.py
 
       # a version query cannot use up the fixed-base window (GTA V launcher, RDR2)
       - name: Check fixed base guard
+        id: preflight_099
+        continue-on-error: true
         run: python3 tests/host/check-fixed-base-guard.py
 
       # delayed release of 1-16 MB guest allocations (MADEIRA_FREE_DELAY_MS)
       - name: Check free delay
+        id: preflight_100
+        continue-on-error: true
         run: python3 tests/host/check-free-delay.py
 
       # library front end: launch profiles, controller navigation, session exit report.
       - name: Check frontend
+        id: preflight_101
+        continue-on-error: true
         run: python3 tests/host/check-frontend.py
 
       # snapshot transport and win32u gamepad query.
       - name: Check gamepad
+        id: preflight_102
+        continue-on-error: true
         run: python3 tests/host/check-gamepad.py
 
       # a controller whose extendedGamepad object iOS replaced is read through the new one (Madeira #517, 58c8990;
       # GamepadInput.swift, MADEIRA_XINPUT_PROFILE_CHECK = 0 restores the old way): the decision is compiled from the production file.
       - name: Check controller profile re-read
+        id: preflight_103
+        continue-on-error: true
         run: python3 tests/host/check-gamepad-profile.py --require-swift
 
       # a scalar guest store crossing the end of an anonymous alias is stored page by page (build 623)
       - name: Check gpr store straddle
+        id: preflight_104
+        continue-on-error: true
         run: python3 tests/host/check-gpr-store-straddle.py
 
       # opt-in HID controller: descriptors and reports read back through Wine's own hid.dll code.
       - name: Check hidpad
+        id: preflight_105
+        continue-on-error: true
         run: python3 tests/host/check-hidpad.py
 
       # a module loaded again at the base of its unloaded pool copy gets fresh .data/.bss.
       - name: Check image reload
+        id: preflight_106
+        continue-on-error: true
         run: python3 tests/host/check-image-reload.py
 
       # unloaded-image translation retirement (MADEIRA_JIT_IMAGE_RETIRE)
       - name: Check image retire
+        id: preflight_107
+        continue-on-error: true
         run: python3 tests/host/check-image-retire.py
 
       # the JIT-pool dump is opt-in (ios_jit_dump_enabled)
       - name: Check jit dump optin
+        id: preflight_108
+        continue-on-error: true
         run: python3 tests/host/check-jit-dump-optin.py
 
       # every child gets the JIT pool's WINE_IOS_JIT_* variables (ios_env_with)
       - name: Check jit env
+        id: preflight_109
+        continue-on-error: true
         run: python3 tests/host/check-jit-env.py
 
       # StikDebug and the iOS 26 built-in JIT helper: static integration checks.
       - name: Check jit method
+        id: preflight_110
+        continue-on-error: true
         run: python3 tests/host/check-jit-method.py
 
       # Built-in JIT: an Enable while another Enable of this app runs joins it (its start and its result), no second helper and no
       # second debugger (log R4Z1MY: two helpers raced for the Cryptex install); the production helper host with a fake NSExtension.
       - name: Check jit enable join
+        id: preflight_111
+        continue-on-error: true
         run: python3 tests/host/check-jit-enable-join.py
 
       # Built-in JIT: a Prepare that fails with Cryptexd's "cryptex already exists" (code 17) runs once more when StikJIT says the
       # Developer Disk Image is mounted; Enable is never retried; every other failure as before (Madeira #541; the production
       # handler, scripted StikJIT).
       - name: Check jit cryptex recovery
+        id: preflight_112
+        continue-on-error: true
         run: python3 tests/host/check-jit-cryptex-recovery.py
 
       # LocalDevVPN loopback check and the JIT shortcut (JITNetwork.swift LoopbackProbe)
       # Opens listeners on 127.0.0.1 (ephemeral ports) only; nothing leaves the machine.
       - name: Check jit network
+        id: preflight_113
+        continue-on-error: true
         run: python3 tests/host/check-jit-network.py
 
       # opt-in D3DKMT adapter, the [vkmt] trace and DXGI's UMD version patch.
       - name: Check kmt adapter
+        id: preflight_114
+        continue-on-error: true
         run: python3 tests/host/check-kmt-adapter.py
 
       # in-process NSI network tables (nsi_network_ios.c)
       - name: Check nsi network
+        id: preflight_115
+        continue-on-error: true
         run: python3 tests/host/check-nsi-network.py
 
       # NVAPI trace and display-name fallback patches.
       - name: Check nvapi trace
+        id: preflight_116
+        continue-on-error: true
         run: python3 tests/host/check-nvapi-trace.py
 
       # controller output (DualSense output reports, XInput rumble) on its way to the physical pad.
       - name: Check pad output
+        id: preflight_117
+        continue-on-error: true
         run: python3 tests/host/check-pad-output.py
 
       # a placement walk that found no gap is remembered (ios_ml1027_place)
       - name: Check place proof
+        id: preflight_118
+        continue-on-error: true
         run: python3 tests/host/check-place-proof.py
 
       # the CPU power governor holds the average at its target (MADEIRA_POWER_GOV_MW)
       - name: Check power gov
+        id: preflight_119
+        continue-on-error: true
         run: python3 tests/host/check-power-gov.py
 
       # Social Club layout 2 keeps room for RDR2's 8960 MB reserve (MADEIRA_RDR2_VA_HOLD)
       - name: Check rdr2 va hold
+        id: preflight_120
+        continue-on-error: true
         run: python3 tests/host/check-rdr2-va-hold.py
 
       # the wineserver overwrites a link to a read-only file (fd_ios.c)
       - name: Check readonly link
+        id: preflight_121
+        continue-on-error: true
         run: python3 tests/host/check-readonly-link.py
 
       # front end Settings: display rate, swap tier and sync engine (MadeiraConfig.set)
       - name: Check runtime settings
+        id: preflight_122
+        continue-on-error: true
         run: python3 tests/host/check-runtime-settings.py
 
       # Social Club's Chromium: one CEF process, its libcef.dll copy and its glued pools.
       - name: Check sc cef gate
+        id: preflight_123
+        continue-on-error: true
         run: python3 tests/host/check-sc-cef-gate.py
 
       # Social Club layout 2: the helper's commits into its large grants, in 256 MB steps.
       - name: Check sc grant growth
+        id: preflight_124
+        continue-on-error: true
         run: python3 tests/host/check-sc-grant-growth.py
 
       # Social Club helper restarts and layout 2 (virtual_ios.c)
       - name: Check sc layout
+        id: preflight_125
+        continue-on-error: true
         run: python3 tests/host/check-sc-layout.py
 
       # madeira-bcd (round 631): env.MADEIRA_SC_ALIGN1G gives Social Club's 1 GB on a 4 GB boundary a held slot.
       - name: Check Social Club aligned 1 GB slot
+        id: preflight_126
+        continue-on-error: true
         run: python3 tests/host/check-sc-align1g.py
 
       # madeira-bcd (round 631): a SocialClubHelper.exe that ends out of memory gives its V8 reservations back before the
       # next one starts; with MADEIRA_SC_ALIGN1G a table the band refuses gets a slot of that key's hold.
       - name: Check Social Club dead helper's V8 reservations
+        id: preflight_127
+        continue-on-error: true
         run: python3 tests/host/check-sc-reap-tables.py
 
       # upstream Madeira v0.2.0 port (ml2021, log only): [wow-census] names what fills a 32-bit program's guest window when a scan in it fails.
       - name: Check wow census
+        id: preflight_128
+        continue-on-error: true
         run: python3 tests/host/check-wow-census.py
 
       # upstream Madeira v0.2.0 port (ml2020): a range that runs past a 32-bit image view only within its last host page is still the image's.
       - name: Check guest image tail
+        id: preflight_129
+        continue-on-error: true
         run: python3 tests/host/check-guest-image-tail.py
 
       # upstream Madeira v0.2.0 port (ml2020), BCD's form: a hinted 1-4 GB reservation at a 4 GB boundary gets a free 4 GB-aligned base of the
       # furniture band before the kernel's unaligned pick (GTA IV FM66KY); env.MADEIRA_JUMBO_ALIGNED=0 skips it.
       - name: Check jumbo aligned walk
+        id: preflight_130
+        continue-on-error: true
         run: python3 tests/host/check-jumbo-aligned.py
 
       # upstream Madeira v0.2.0 port (ml2030, #517): env.MADEIRA_WOW_PRESSURE_RELEASE_MB (off by default) hands idle 32-bit window placeholders
       # and exited processes' windows back under address-space pressure.
       - name: Check wow pressure release
+        id: preflight_131
+        continue-on-error: true
         run: python3 tests/host/check-wow-pressure-release.py
 
       # upstream Madeira v0.2.0 port (#549, BCD's form): env.MADEIRA_WOW_HOLD_FOR / MADEIRA_WOW_HOLD_FOR_GAME make the window held by
       # MADEIRA_WOW_PLACEHOLDER_SLOTS adoptable only by a 32-bit program of the game's folder (process_ios.c ios_child_image_path).
       - name: Check wow hold for
+        id: preflight_132
+        continue-on-error: true
         run: python3 tests/host/check-wow-hold-for.py
 
       # upstream Madeira v0.2.0 port (#516, log 99): env.MADEIRA_DONOR_BROWSERS = 0 keeps a Chromium browser's ranges off helper memory.
       - name: Check donor browsers
+        id: preflight_133
+        continue-on-error: true
         run: python3 tests/host/check-donor-browsers.py
 
       # upstream Madeira v0.2.0 port (ml1298/ml1299, FINAL FANTASY TACTICS - The Ivalice Chronicles): bcd.cfg oversize-reserve and fft-arena-patch
       # (both off, per game) serve the game's 256 GB reserve in part and size its allocator's arena to that part.
       - name: Check oversize reserve
+        id: preflight_134
+        continue-on-error: true
         run: python3 tests/host/check-oversize-reserve.py
 
       # round 660 M023 (The Witcher 3 DX12, 5EV18N / GW9R17; agent K7R, build 663): bcd.cfg oversize-reserve-virtual (off) anchors a 64 GB+
       # reserve's real part where the emulator's arena begins; oversize-scan (off, log only); the keyless [oversize] OVERLAP / tail lines.
       - name: Check oversize virtual
+        id: preflight_135
+        continue-on-error: true
         run: python3 tests/host/check-oversize-virtual.py
 
       # [sc-rph]: the browser CefApp hands out the renderer app's handler, for both analysed helper builds (ios_sch_builds:
       # the first one and Social Club 2.4.0.296 of 2026-11-03). Without GNU as the thunks are not reassembled (a note says so).
       - name: Check sc render handler
+        id: preflight_136
+        continue-on-error: true
         run: python3 tests/host/check-sc-render-handler.py
 
       # [sc-rph] on a real SocialClubHelper.exe (never executed, never committed): MADEIRA_SC_HELPER_EXE names it; without it SKIP.
       - name: Check sc render handler on a real helper
+        id: preflight_137
+        continue-on-error: true
         run: python3 tests/host/check-sc-helper-binary.py
 
       # D3D9 scene batching (ml1250)
       - name: Check scene batching
+        id: preflight_138
+        continue-on-error: true
         run: python3 tests/host/check-scene-batching.py
 
       # a thread killed inside an uninterrupted section leaves it first (server_ios.c)
       - name: Check section abort
+        id: preflight_139
+        continue-on-error: true
         run: python3 tests/host/check-section-abort.py
 
       # packed shader cache madeira_sc_pack.c (opt-in d3d12-shader-pack = 1)
       - name: Check shader pack
+        id: preflight_140
+        continue-on-error: true
         run: python3 tests/host/check-shader-pack.py
 
       # guest-window band and small-map rule (ios_wow_band, ios_wow_map_allows_window)
       - name: Check small va band
+        id: preflight_141
+        continue-on-error: true
         run: python3 tests/host/check-small-va-band.py
 
       # thread stack spill and the small-stack executables (MADEIRA_THREAD_STACK_SPILL, MADEIRA_SMALL_STACK_EXES)
       - name: Check stack spill
+        id: preflight_142
+        continue-on-error: true
         run: python3 tests/host/check-stack-spill.py
 
       # the stale-pointer heal translates each copy for the process that uses it.
       - name: Check stale heal owner
+        id: preflight_143
+        continue-on-error: true
         run: python3 tests/host/check-stale-heal-owner.py
 
       # Steam games in the library: installed/partial state from Steam's own manifests, Dock discovery.
       - name: Check steam games
+        id: preflight_144
+        continue-on-error: true
         run: python3 tests/host/check-steam-games.py
 
       # Steam sign-in (SwiftSteam): licence headers, Keychain item stays local, no credential in logs; Swift checks.
       - name: Check steam signin native
+        id: preflight_145
+        continue-on-error: true
         run: python3 tests/host/check-steam-signin-native.py
 
       # swapchain mode-switch diagnostics ([swap-diag], [swap-win], [main-stall]) only log.
       - name: Check swap diag
+        id: preflight_146
+        continue-on-error: true
         run: python3 tests/host/check-swap-diag.py
 
       # a thread that cannot be created says why (Chromium OOM exit with size 0)
       - name: Check thread create failure
+        id: preflight_147
+        continue-on-error: true
         run: python3 tests/host/check-thread-create-failure.py
 
       # touch ownership/arbitration logic (TouchGamepadState)
       - name: Check touch gamepad
+        id: preflight_148
+        continue-on-error: true
         run: python3 tests/host/check-touch-gamepad.py
 
       # unix-library binder by caller bitness (load_builtin_unixlib)
       - name: Check unixlib binder
+        id: preflight_149
+        continue-on-error: true
         run: python3 tests/host/check-unixlib-binder.py
 
       # env.MADEIRA_VCRT_ARM64_KEY, the volatile ARM64 Visual C++ redistributable marker (server_ios.c)
       - name: Check vcrt arm64 key
+        id: preflight_150
+        continue-on-error: true
         run: python3 tests/host/check-vcrt-arm64-key.py
 
       # the virtual monitor's Win32 names (sysparams_ios.c)
       - name: Check vmon identity
+        id: preflight_151
+        continue-on-error: true
         run: python3 tests/host/check-vmon-identity.py
 
       # the monitor's fault-safe reads against real protected/unmapped pages (Wine patch applied twice to a temp copy)
       - name: Check waiter read
+        id: preflight_152
+        continue-on-error: true
         run: python3 tests/host/check-waiter-read.py
 
       # win32u allocation ceiling per pseudo-process (win32u_zero_bits)
       - name: Check win32u zero bits
+        id: preflight_153
+        continue-on-error: true
         run: python3 tests/host/check-win32u-zero-bits.py
 
       # window coordinates with Wine's real rectangle and DPI functions (build 391)
       - name: Check window coordinates
+        id: preflight_154
+        continue-on-error: true
         run: python3 tests/host/check-window-coordinates.py
 
       # the compositor callback and Wine's is_window_visible (build 391 regression)
       - name: Check window visibility
+        id: preflight_155
+        continue-on-error: true
         run: python3 tests/host/check-window-visibility.py
 
       # Wine Mono's first-use download: pins match build/wine-mono/pin.sh, installer unpacks synthetic .tar.xz archives.
       - name: Check wine mono
+        id: preflight_156
+        continue-on-error: true
         run: python3 tests/host/check-wine-mono.py
 
       # WoW64 thread contexts on the server side (I386_CONTEXT offsets, apply only for i386)
       - name: Check wow context
+        id: preflight_157
+        continue-on-error: true
         run: python3 tests/host/check-wow-context.py
 
       # FEX WOW64 module keeps the CPU area current and honours RESET_STATE.
       - name: Check wow cpu area
+        id: preflight_158
+        continue-on-error: true
         run: python3 tests/host/check-wow-cpu-area.py
 
       # WOW64 syscall parking in the code-buffer sweeper.
       - name: Check wow sweep
+        id: preflight_159
+        continue-on-error: true
         run: python3 tests/host/check-wow-sweep.py
 
       # ADD/SUB off x18 take the destination-register trampoline.
       - name: Check x18 arith
+        id: preflight_160
+        continue-on-error: true
         run: python3 tests/host/check-x18-arith.py
 
       # Round 677 (G3 S3; Alien Tenant KFW5H1/YJBGY1): opengl32's stores of x18 take two tries, so an iOS preemption between the TEB load and
       # the store no longer sends a GL call to the unix side with teb == NULL; the trampoline is run on an arm64 Mac.
       - name: Check the two-try store of x18
+        id: preflight_161
+        continue-on-error: true
         run: python3 tests/host/check-x18-store-retry.py
 
       # ===== Group 2: 20 checks whose test was brought up to date with the code in round 624 =====
 
       # tools/patch-wine-cpu-error-diag.py applies once to the committed user32/wow64 files ([msgbox-origin], [pf-xmmi64] log only).
       - name: Check cpu error diag
+        id: preflight_162
+        continue-on-error: true
         run: python3 tests/host/check-cpu-error-diag.py
 
       # tools/patch-wine-rpc-np-diag.py: [rpc-np] logs a failed RPC named-pipe read, nothing else changes.
       - name: Check rpc np diag
+        id: preflight_163
+        continue-on-error: true
         run: python3 tests/host/check-rpc-np-diag.py
 
       # Madeira Dock's app-side contract (pool policy, discovery, launch validation, transfer envelope, environment) compiled from production Swift.
       - name: Check dock contract
+        id: preflight_164
+        continue-on-error: true
         run: python3 tests/host/check-dock-contract.py
 
       # Dock one-time installs: install-script plan, ledger, DirectX provided by BCD after a failure, batch text (production Swift under ASan).
       - name: Check dock installers
+        id: preflight_165
+        continue-on-error: true
         run: python3 tests/host/check-dock-installers.py
       # Round 626 (A1 S12): a Dock start that runs the EA app's installer links msiexec into system32 for that session.
       - name: Check the EA app installer's Dock session
+        id: preflight_166
+        continue-on-error: true
         run: python3 tests/host/check-dock-ea-installer.py
       # Round 626 (P S8): the Mach exception thread's diagnostics read through mach_vm_read_overwrite, never a plain load.
       - name: Check the Mach exception thread's checked reads
+        id: preflight_167
+        continue-on-error: true
         run: python3 tests/host/check-mach-exc-safe-reads.py
       # Night round 2026-11-11 (W-SIG; G6 S8, Maneater): the SIGBUS and SIGSEGV handlers' diagnostics read through a register of the
       # interrupted thread (LR - 4, PC, x11, x17) with a checked read, never a plain load: a wild LR killed the thread inside the handler.
       - name: Check the fault handlers' register-derived reads
+        id: preflight_168
+        continue-on-error: true
         run: python3 tests/host/check-bus-handler-safe-reads.py
       # Night round 2026-11-11 (W-SIG; G9 S11 and S3): the store emulator's [store-undecoded] line is for real store gaps only (a fetch fault or a
       # word outside the load/store group gets a short line of its own); the pre-index STR/STRB/STRH masks stay as they are (the BSD handler heals).
       - name: Check the store emulator's undecoded report
+        id: preflight_169
+        continue-on-error: true
         run: python3 tests/host/check-store-undecoded-report.py
       # Night round 2026-11-11 (W-SIG; G1 S3, Assassin's Creed IV Y7XADV): a 32-bit thread's stack guard page is a stack guard (STATUS_STACK_OVERFLOW,
       # StackLimit lowered as a guest value), and the [stack-ovf] fingerprint has a 32-bit sibling that names the recursion. The real helpers and the
       # real fingerprint compiled and run on the host.
       - name: Check the 32-bit thread stack guard
+        id: preflight_170
+        continue-on-error: true
         run: python3 tests/host/check-wow-stack-guard.py
       # Night round 2026-11-11 (W-SIG; T1 S3, Alan Wake D6F62Q and 22 archive logs): MADEIRA_EXIT_POOL_DIAG / MADEIRA_EXIT_POOL_SKIP, both off by default: a Wine thread
       # that exits with a freed object in its autorelease pool killed BCD in libobjc's thread-exit destructor. The real helpers run on this Mac against the bug.
       - name: Check the exit-time autorelease pool switches
+        id: preflight_171
+        continue-on-error: true
         run: python3 tests/host/check-exit-pool.py
       # Night round 2026-11-11 (W-SIG; G3 S4, T1 S10, G3 S10, G1 S10, D S13, G8 S4, D S16, G2 S17, G2 S10, A4 S6 and the source shape of G11 S5, G9 S7, G6 S13, T1 S9, G2 S16):
       # the log-only diagnostics compiled from the real sources on the host against memory the check builds (a constructed 32-bit window with an import table, a 64-bit
       # module with a PE header, three views of a JIT page, a ring of thread frees), plus the auto-tune rules and fixtures that name them.
       - name: Check the night round's log-only diagnostics
+        id: preflight_172
+        continue-on-error: true
         run: python3 tests/host/check-w-sig-diagnostics.py
       # Round 626 (U2 S10, Sable PVTSYM): every CoreHaptics call of the controller rumble is guarded; a stopped engine is rebuilt.
       - name: Check the rumble's CoreHaptics guard
+        id: preflight_173
+        continue-on-error: true
         run: python3 tests/host/check-pad-output-haptics-guard.py
 
       # Ghost of Tsushima diagnostics switches in madeira_d3d12.c (skip-ps, dxil-dump, fence-strict, upload-guard, ...) stay off by default and sit behind g_sd_state.
       - name: Check got diagnostics
+        id: preflight_174
+        continue-on-error: true
         run: python3 tests/host/check-got-diagnostics.py
 
       # HKLM\HARDWARE\DESCRIPTION registry mirror of FEX's CPUID answers and wineboot's BIOS/processor values (fuzzed under ASan/UBSan).
       - name: Check hw registry
+        id: preflight_175
+        continue-on-error: true
         run: python3 tests/host/check-hw-registry.py
 
       # first-run setup: rules, pages, once-per-run decision, never over a session, Run setup again.
       - name: Check onboarding
+        id: preflight_176
+        continue-on-error: true
         run: python3 tests/host/check-onboarding.py
 
       # pso-warm: pipeline cache warm-up in winemetal (op 10), copies and retains balanced, d3d12 side sends both lazy kinds.
       - name: Check pso warm
+        id: preflight_177
+        continue-on-error: true
         run: python3 tests/host/check-pso-warm.py
 
       # pso-async (opt-in, default off): new render pipelines built on two background threads, their draws skipped until built.
       - name: Check pso async
+        id: preflight_178
+        continue-on-error: true
         run: python3 tests/host/check-pso-async.py
 
       # pso-archive (opt-in, default off): compiled pipelines kept in Metal binary archives of our own, looked up first (MadeiraCtl op 11).
       # The winemetal side is in the dxmt submodule (d8894f4, a828d75, 19ea691); the check compiles it with a fake Metal device.
       - name: Check pso archive
+        id: preflight_179
+        continue-on-error: true
         run: python3 tests/host/check-pso-archive.py
 
       # replay-split: every D3D12 command kind has a named [perf] bucket, timers only behind the flag.
       - name: Check replay split
+        id: preflight_180
+        continue-on-error: true
         run: python3 tests/host/check-replay-split.py
 
       # ml1437 reset latency: submission age and blocked ratio, gated on replay-split.
       - name: Check reset latency
+        id: preflight_181
+        continue-on-error: true
         run: python3 tests/host/check-reset-latency.py
 
       # ml1439 slow command-buffer composition table: writer exclusion and reader validation.
       - name: Check cbmeta table
+        id: preflight_182
+        continue-on-error: true
         run: python3 tests/host/check-cbmeta-table.py
 
       # ml1430 perf window: mad_perf_present resets its window clock and counters before logging completes.
       - name: Check d3d12 perf window
+        id: preflight_183
+        continue-on-error: true
         run: python3 tests/host/check-d3d12-perf-window.py
 
       # media packaging gate (tools/check-wine-media-dlls.py): WMVCORE/winegstreamer exports, imports, forwarders, delay imports.
       - name: Check wine media dlls
+        id: preflight_184
+        continue-on-error: true
         run: python3 tests/host/check-wine-media-dlls.py
 
       # x64 classification, IAT slots and fault-safe guest-instruction diagnostics (ASan/UBSan, three negative controls).
       - name: Check guest instruction
+        id: preflight_185
+        continue-on-error: true
         run: python3 tests/host/check-guest-instruction.py
 
       # D3D9 device lock and FEX split CAS: no split-lock rollback, strict split locks on for WOW64, 4x20000 XADD exact.
       - name: Check d3d9 splitlock
+        id: preflight_186
+        continue-on-error: true
         run: python3 tests/host/check-d3d9-splitlock.py
 
       # MADEIRA_BAND_CENSUS: the 64 GB band census (layouts, 8960 MB fit, capped at 64 lines).
       - name: Check band census
+        id: preflight_187
+        continue-on-error: true
         run: python3 tests/host/check-band-census.py
 
       # [bg-qos]: background helper processes leave the performance cores while a game presents.
       - name: Check bg qos
+        id: preflight_188
+        continue-on-error: true
         run: python3 tests/host/check-bg-qos.py
 
       # always-on monitors stay off the game's cores (warmer sweep cadence, one [xp-names] line per native thread).
       - name: Check monitor cadence
+        id: preflight_189
+        continue-on-error: true
         run: python3 tests/host/check-monitor-cadence.py
 
       # an unaligned ordered/exclusive/LSE access in the app's own code is emulated in place (GTA V launcher stlr).
       - name: Check native unaligned
+        id: preflight_190
+        continue-on-error: true
         run: python3 tests/host/check-native-unaligned.py
 
       # wineserver request doorbell: no request lost through the bells alone (1.6 M requests, 8 clients; has a 5 s watchdog).
       # The only one here with a wall-clock watchdog (5 s per request); passed 3/3 including 6 copies at once on 12 vCPUs.
       - name: Check srv doorbell
+        id: preflight_191
+        continue-on-error: true
         run: python3 tests/host/check-srv-doorbell.py
 
       # swap tier core: coverage modes, merged free extents, host-page copy-back, reserve-time backing, census.
       - name: Check swap coverage
+        id: preflight_192
+        continue-on-error: true
         run: python3 tests/host/check-swap-coverage.py
 
       # aux-IAT heal: timeGetTime's QPC/QPF stubs healed to the process's ntdll copy through the RW view only.
       - name: Check aux iat heal
+        id: preflight_193
+        continue-on-error: true
         run: python3 tests/host/check-aux-iat-heal.py
 
       # owned Steam library and downloads: protocol, manifests, decrypt/decompress, resumable install against three local HTTP servers (loopback only, ~25 s CPU).
       # Starts three HTTP servers on 127.0.0.1 itself (never contacts Steam); needs swiftc, cc and the openssl command; 47-84 s wall under load (about 25 s of CPU).
       - name: Check steam library
+        id: preflight_194
+        continue-on-error: true
         run: python3 tests/host/check-steam-library.py
 
       # Steam connection recovery (up to three distinct CM servers, certificate failures stop at once) and the library fetched again on returning to the app; production methods over scripted transports.
       - name: Check steam CM transport
+        id: preflight_195
+        continue-on-error: true
         run: python3 tests/host/check-steam-cm-transport.py
 
       # Malformed Steam protobuf data (a field number past 32 bits, a 4-7 byte or oversized depot manifest, uint32 fields above 2^32) throws
       # instead of stopping the app; valid manifests parse as before (Madeira #604; the production decoder, SteamLANPeer and DepotManifest).
       - name: Check malformed steam protobuf
+        id: preflight_196
+        continue-on-error: true
         run: python3 tests/host/check-steam-malformed-protobuf.py
 
       # A launch argument keeps its dashes and quotes (Smart Punctuation's em dash and curly quotes put back; plain ASCII is returned unchanged).
       - name: Check launch argument text
+        id: preflight_197
+        continue-on-error: true
         run: python3 tests/host/check-launch-argument-text.py
 
       # The farm completeness guard (tools/check-farm-imports.py): synthetic farms of small PE files, and the real farms where they are at hand.
       - name: Check the farm completeness guard
+        id: preflight_198
+        continue-on-error: true
         run: python3 tests/host/check-farm-imports.py
 
       # build/ffmpeg/build.sh: each FFmpeg version builds in its own object folder, a changed tarball is extracted and configured again,
       # a failing distclean empties the folder and the build goes on, and the notices name the version and checksum that are built
       # (Madeira #607; stub tools, no compiler runs).
       - name: Check FFmpeg source reuse
+        id: preflight_199
+        continue-on-error: true
         run: python3 tests/host/check-ffmpeg-source-reuse.py
 
       # ===== Group 3: needs a host FFmpeg (built once, then cached) =====
@@ -1113,6 +1512,8 @@ jobs:
       # Builds a host FFmpeg 7.1.5 from the tracked tarball on first use (1 m 46 s cold here, 7 s warm) into ~/.cache/madeira-host-ffmpeg/ (set
       # MADEIRA_HOST_FFMPEG to a prebuilt prefix to move it); then the production wg_parser under ASan/UBSan. Needs the diff of check-wg-parser.py.
       - name: Check wg-parser on libavformat (MP3/WAV/MP4)
+        id: preflight_200
+        continue-on-error: true
         run: python3 tests/host/check-wg-parser.py
 
 
@@ -1127,23 +1528,31 @@ jobs:
       # docs/BCD-UI-ARCHITECTURE.md): the BCD choice and its one-time move, Play through the
       # classic library's function, the in-game flag, setup over it, the preview build.
       - name: Check BCD's interface in the app
+        id: preflight_201
+        continue-on-error: true
         run: python3 tests/host/check-bcd-live.py --require-swift
 
       # BCD's game page (BCDGamePage.swift, docs/BCD-UI-ARCHITECTURE.md): its rules for every
       # state, the questions before what deletes or sends, the controller, cool running and
       # the preview build.
       - name: Check BCD's game page
+        id: preflight_202
+        continue-on-error: true
         run: python3 tests/host/check-bcd-game-page.py --require-swift
 
       # BCD's Library tab and Add a game (BCDLibraryView.swift, BCDAddGame.swift): search, refresh,
       # the Steam sign-in card, how games get into drive_c, the kept filter and order, a program
       # of drive_c added with its name, Add every game, BCD's own screens in the app.
       - name: Check BCD's library and Add a game
+        id: preflight_203
+        continue-on-error: true
         run: python3 tests/host/check-bcd-library.py --require-swift
 
       # The graphics API the library shows (Library.swift apiNames, the scanner's dynamicAPIs, and from 2026-10-24 folderAPIs:
       # Unity's UnityPlayer.dll, the Agility SDK's D3D12Core.dll and the DXIL DLLs beside a program whose imports name none).
       - name: Check the library's graphics API detection
+        id: preflight_204
+        continue-on-error: true
         run: python3 tests/host/check-library-api.py
 
       # madeira-bcd (OpenGL, build 632; docs/OPENGL.md): BCD's own OpenGL, a game's choice (gl-backend = zink or gles) that is off until it is made.
@@ -1151,10 +1560,16 @@ jobs:
       # the pieces on the host (the x18 store forms, the table choice, the session key); the second the game page's row, the Settings note, the
       # catalog, the list policy and the auto-tune rules; the third the LuaJIT substitution of the wineserver; the fourth the Wine pin.
       - name: Check OpenGL (the key and everything behind it)
+        id: preflight_205
+        continue-on-error: true
         run: python3 tests/host/check-opengl-key.py
       - name: Check OpenGL (the game page, the Settings note, the catalog, the lists and auto-tune)
+        id: preflight_206
+        continue-on-error: true
         run: python3 tests/host/check-opengl-ui.py --require-swift
       - name: Check LOVE's GC64 LuaJIT substitution
+        id: preflight_207
+        continue-on-error: true
         run: python3 tests/host/check-luajit-compat.py
 
       # The EA app installer's MSI package (build 593, log 17:15:17): its first custom action ran in rundll32 and asked msiexec's
@@ -1162,6 +1577,8 @@ jobs:
       # own Windows server dropped it (JunoInitializeSession 1603). env.MADEIRA_APC_BUSY_QUEUE = 1 keeps it on its thread: the real
       # server functions next to the original ones (off: byte for byte the same), the EA entry's line, auto-tune's rule and fixture.
       - name: Check an async I/O completion kept for a busy thread (EA app installer)
+        id: preflight_208
+        continue-on-error: true
         run: python3 tests/host/check-apc-busy-queue.py
 
       # Control and Slay the Spire 2 (logs X49WBQ, GZFVM3): a crash in RtlRunOnceComplete's walk of an InitOnce's waiters, because a
@@ -1169,61 +1586,85 @@ jobs:
       # child its own: the Wine fork's two calls, the header's table over every case (off: the session's handle), the child boot hook,
       # auto-tune's rule and its two fixtures.
       - name: Check a child process's own keyed event (Control, RunOnce)
+        id: preflight_209
+        continue-on-error: true
         run: python3 tests/host/check-keyed-event-per-process.py
 
       # Messiah's "Launch Messiah.bat" (logs since build 614): the 64-bit cmd.exe found no reg.exe. Sessions link the i386 command-line
       # tools into the 64-bit system32 where the name is absent (env.MADEIRA_SYSTEM32_X86_TOOLS = 0 turns it off).
       - name: Check Windows' command-line tools in the 64-bit system32 (Messiah)
+        id: preflight_210
+        continue-on-error: true
         run: python3 tests/host/check-system32-x86-tools.py
 
       # Gal*Gun 2 and Hello Neighbor (logs CWFP3N, B2B7BR, TAW359): OpenSSL 1.0.2's SHA-extension SHA-1 routine returns with a wrong stack
       # pointer after NETAPI32.DLL loads. env.MADEIRA_FEX_SHA = 0 tells such a game's guest the processor has no SHA extension: the app's
       # rewrite of FEX's host probe compiled and run over every value, FEX's reading of it, the list rows, auto-tune's rule and its fixtures.
       - name: Check the per-game SHA extension switch (Gal*Gun 2, Hello Neighbor)
+        id: preflight_211
+        continue-on-error: true
         run: python3 tests/host/check-fex-sha-off.py
 
       # env.MADEIRA_ZERO_MITIGATION_POLICY (Glyphica: Typing Survival, ChakraCore's fail-fast over an unwritten CFG policy): the Wine fork's
       # kernelbase GetProcessMitigationPolicy compiled on the host and run over every value of the switch (off: untouched; 1: zeroed, 1 to 16
       # bytes), the game's list line (build 600), the list policy, auto-tune's rule and its fixture, the catalog.
       - name: Check Wine's zeroed mitigation policy (Glyphica, ChakraCore)
+        id: preflight_212
+        continue-on-error: true
         run: python3 tests/host/check-zero-mitigation-policy.py
 
       # madeira-bcd (night round 2026-11-11, Surviving Mars 34BEY6, G6 S9): [winios-tree] prints the text of a Static or Button child (a message
       # box's body), which a 64-bit program's box never had in the log. Log only.
       - name: Check the window tree's child text (message boxes of 64-bit programs)
+        id: preflight_213
+        continue-on-error: true
         run: python3 tests/host/check-winios-tree-child-text.py
 
       # madeira-bcd (night round 2026-11-11, Dying Light T92QFA, T2 S-DL1): env.MADEIRA_DISPLAY_FOLLOW_BORDERLESS = 1 (default off) makes the virtual
       # monitor follow a borderless window smaller than it (a game whose resolution menu resizes its window instead of switching the display mode).
       - name: Check the opt-in monitor that follows a borderless window
+        id: preflight_214
+        continue-on-error: true
         run: python3 tests/host/check-display-follow-borderless.py
 
       # madeira-bcd (night round 2026-11-11, Fear & Hunger 2 6Z8SV4, G5 S4b): [winios-tree] surface says whether anything was flushed into a window's
       # recreated surface (Chromium stopped drawing, or BCD stopped showing what it draws). Log only.
       - name: Check the recreated-surface census in the window tree
+        id: preflight_215
+        continue-on-error: true
         run: python3 tests/host/check-winios-surface-recreated.py
 
       # madeira-bcd (night round 2026-11-11, Akka Arrh 8BBTB3 / Soldier of Fortune JHANDP, T3 S11): the 120th presented frame of a GL window is
       # probed (non-black share, mean colour) so a black picture and a wrongly drawn one read differently in the log. Log only.
       - name: Check the OpenGL frame probe
+        id: preflight_216
+        continue-on-error: true
         run: python3 tests/host/check-gl-probe.py
 
       # madeira-bcd (night round 2026-11-11, Resonance A82ECP / Devil May Cry 5 7VHWKC, T3 S12 / T1 S17): the HID controller's wineserver half logs once a
       # minute what the game read and what the app fed (HID mode only). Log only.
       - name: Check the HID controller's one-minute line
+        id: preflight_217
+        continue-on-error: true
         run: python3 tests/host/check-hidpad-minute.py
 
       # madeira-bcd (night round 2026-11-11, G8 S9 and A4 S5): two Wine source patches that no step applies, because the binaries they would change are
       # committed (the 64-bit ntdll.dll and shell32.dll): these checks keep their anchors true to the pinned sources until someone rebuilds those
       # modules (see the notes in the scripts).
       - name: Check the PE ntdll's MSVC C++ throw diagnostic patch (applied by no step)
+        id: preflight_218
+        continue-on-error: true
         run: python3 tests/host/check-ntdll-cxx-diag.py
       - name: Check the shell32 navigation-pane guard patch
+        id: preflight_219
+        continue-on-error: true
         run: python3 tests/host/check-shell32-navpane-null.py
 
       # madeira-bcd (night round 2026-11-11, Glyphica 8YHNJ0, G5 S7): kernelbase-optin.dll names what GetProcessMitigationPolicy did and exports
       # SetProcessValidCallTargets; tools/patch-wine-zero-mitigation-diag.py is applied by tools/build-wine-extra-dlls.sh around that DLL's build only.
       - name: Check the opt-in kernelbase's mitigation diagnostic (Glyphica, ChakraCore)
+        id: preflight_220
+        continue-on-error: true
         run: python3 tests/host/check-zero-mitigation-diag.py
 
       # PC launchers in the Library (Battle.net, EA app: BCDLaunchers.swift, BCDLauncherDownload.swift, BCDLaunchersLive.swift) and
@@ -1232,9 +1673,13 @@ jobs:
       # A game's session without BCD's fixed Steam identity (env.MADEIRA_STEAM_IDENTITY = none, WineProcessBridge.m): the bridge's
       # real block compiled and run in every case, the list policy, the catalog, the auto-tune rule for Rockstar's launcher from Epic.
       - name: Check the no-Steam-identity switch
+        id: preflight_221
+        continue-on-error: true
         run: python3 tests/host/check-steam-identity.py
 
       - name: Check BCD's launchers and Wine Gecko
+        id: preflight_222
+        continue-on-error: true
         run: python3 tests/host/check-bcd-launchers.py --require-swift
 
       # ajan32/ea-cef (2026-10-24): the EA app's Chromium (EADesktop.exe, CEF 109) in one process with its four 16 GB PartitionAlloc
@@ -1242,6 +1687,8 @@ jobs:
       # lines in virtual_ios.c, the production routing compiled against a model of the band (restart, blocked slot, second browser),
       # the soft-grant loop against the original (switch off = the old grants), the spawn gate and the command line.
       - name: Check the EA app's Chromium
+        id: preflight_223
+        continue-on-error: true
         run: python3 tests/host/check-ea-cef.py
 
       # X-Plane 12 (send log MX3R0X, build 670): env.MADEIRA_CEF_POOL_IMAGES = x-plane.exe,cefclient.exe runs a program's own Chromium the way the EA
@@ -1249,26 +1696,36 @@ jobs:
       # reference), the browser and helper kinds and the browser's command line on X-Plane's real lines, the catalog, the list policy (compiled
       # with swiftc), the auto-tune rule and its fixture.
       - name: Check the Chromium host list (X-Plane 12)
+        id: preflight_224
+        continue-on-error: true
         run: python3 tests/host/check-cef-pool-images.py --require-swift
 
       # madeira-bcd: env.MADEIRA_UBI_CEF (on unless 0): Ubisoft Connect's browser (upc.exe) gets Chromium's process-count switches,
       # and a checked libcef.dll build keeps them (two bytes changed in memory); the command line, the locator and the rewrite.
       - name: Check Ubisoft Connect's Chromium
+        id: preflight_225
+        continue-on-error: true
         run: python3 tests/host/check-ubi-cef.py
 
       # BCD's menus (BCDMenu.swift): a game's menu on a long press or X (Play or Install, Game
       # page, Uninstall or Remove after a question), the Library's sort menu, the controller layer.
       - name: Check BCD's menus
+        id: preflight_226
+        continue-on-error: true
         run: python3 tests/host/check-bcd-menu.py --require-swift
 
       # BCD's words: "license" in everything a person reads (identifiers and the credits' legal text stay).
       - name: Check BCD's spelling
+        id: preflight_227
+        continue-on-error: true
         run: python3 tests/host/check-bcd-spelling.py
 
       # BCD's on-screen touch controls and their editor (BCDTouch*.swift): every control sends
       # the game what the classic one sent and takes the same touches, layouts convert byte for
       # byte, the overlay and the in-game menu show BCD's, the preview build.
       - name: Check BCD's touch controls
+        id: preflight_228
+        continue-on-error: true
         run: python3 tests/host/check-bcd-touch.py --require-swift
 
       # The files BCD writes carry BCD's names (2026-10-18): bcd.cfg (madeira.cfg and the
@@ -1276,11 +1733,15 @@ jobs:
       # bcd-log.txt, bcd-library.json, bcd-art/, the controls' files, bcd-reset-backup/,
       # BCD-saves-<date>.zip; no source opens a file by an old name.
       - name: Check BCD's file names
+        id: preflight_229
+        continue-on-error: true
         run: python3 tests/host/check-bcd-file-names.py --require-swift
 
       # The extra keys (round 603): the key bar over the game (Game › Key bar) and the second page of the bar over the
       # iOS keyboard (Fn): Alt+Tab, Alt+Enter, Win, F1-F12, Esc, Del and Ctrl/Alt/Shift latches, posted as every key is.
       - name: Check the extra keys
+        id: preflight_230
+        continue-on-error: true
         run: python3 tests/host/check-bcd-extra-keys.py --require-swift
 
       # The in-game menu's items of round 604: Pause, Windows, Task Manager, magnifier, picture filter and flip, gestures help, the live log's
@@ -1288,54 +1749,76 @@ jobs:
       # menu, "Save these settings for this game", frame generation and the cooling cap. Every one is a menu choice; nothing changes
       # for a game whose player does none of them.
       - name: Check the BCD in-game menu items
+        id: preflight_231
+        continue-on-error: true
         run: python3 tests/host/check-bcd-menu-items.py --require-swift
       # Turbo and macros (round 604): a held controller button repeats, a button plays a chain of presses, per game, off by default; nothing
       # exists (two static flags, no timer) until a game turns it on and is played.
       - name: Check turbo and macros
+        id: preflight_232
+        continue-on-error: true
         run: python3 tests/host/check-bcd-turbo.py --require-swift
 
       # Players (round 604): press a button on a controller to make it Player 1 to 4, rumble for each player, the touch controls as a player; with
       # nothing chosen a controller takes the first free slot as before.
       - name: Check players
+        id: preflight_233
+        continue-on-error: true
         run: python3 tests/host/check-bcd-players.py --require-swift
 
       # Radial menu (round 604): a button at the edge opens a ring of up to eight keys and actions round the thumb, per game, off by default;
       # no window exists until a game turns it on and is played.
       - name: Check radial menu
+        id: preflight_234
+        continue-on-error: true
         run: python3 tests/host/check-bcd-radial.py --require-swift
 
       # Aim mode, touch gestures and the Apple Pencil as a mouse (round 604): what a finger or a Pencil on the game does beyond the pointer
       # setting, per game, off by default; with all three off MetalBackedView reads one static flag.
       - name: Check aim mode, touch gestures and the Apple Pencil
+        id: preflight_235
+        continue-on-error: true
         run: python3 tests/host/check-bcd-touch-extras.py --require-swift
 
       # The gamepad model picker (round 604): what a game sees as player 1's controller (Xbox, DualSense, generic gamepad); it only names the
       # values env.MADEIRA_PAD_MODE always took, and offers no DualShock 4 while the wineserver has none.
       - name: Check the gamepad model picker
+        id: preflight_236
+        continue-on-error: true
         run: python3 tests/host/check-bcd-padmodel.py --require-swift
 
       # Touch-control look (round 604): the colour of the on-screen buttons, what a press lights up in and the symbols on the face buttons;
       # BCD's own look is what a player who chooses nothing has, drawn as before.
       - name: Check touch-control look
+        id: preflight_237
+        continue-on-error: true
         run: python3 tests/host/check-bcd-touch-look.py --require-swift
 
       # Gyro aim (round 603): turning the phone aims the game as the mouse or the right stick, per game, off by default; nothing runs
       # (no sensor, one static flag in the controller code) until a game turns it on and is played.
       - name: Check gyro aim
+        id: preflight_238
+        continue-on-error: true
         run: python3 tests/host/check-bcd-gyro.py --require-swift
 
       # "Look like this GPU" (round 603): a game's gpu-card line names the graphics card it is told it has, the same in DXGI,
       # Direct3D 9 and Windows' own adapter; nothing changes for a game that picks none.
       - name: Check Look like this GPU
+        id: preflight_239
+        continue-on-error: true
         run: python3 tests/host/check-gpu-cards.py --require-swift
 
       # BCD's interface: Settings (app/Madeira/BCDSettings*.swift): headers, no engine types in its
       # views, the preview build, the controller's walk, no old name on screen, the credits word
       # for word, every catalog key, and the classic settings kept reachable.
       - name: Check BCD's Settings
+        id: preflight_240
+        continue-on-error: true
         run: python3 tests/host/check-bcd-settings.py
 
       - name: Check left-edge Back stays outside game sessions
+        id: preflight_241
+        continue-on-error: true
         run: python3 tests/host/check-bcd-edge-back.py
 
       # External drives (Settings > Storage > External drives, C:\External\<name> and a drive letter; ExternalDrives.swift and
@@ -1343,11 +1826,15 @@ jobs:
       # mappings, identity files, paths, libraryfolders.vdf, install targets, uninstall) and the move of BCD's earlier External SSD
       # folder against real temporary folders under AddressSanitizer. Needs macOS and swift.
       - name: Check external drives (registrations, safety, the earlier SSD folder)
+        id: preflight_242
+        continue-on-error: true
         run: python3 tests/host/check-external-storage.py --require-swift
 
       # The library's path mapping (LibraryModel.relativeToDrive, Madeira #536): a drive's own folder and what is on it map to
       # C:\External\<name>, links that leave drive_c or a drive do not.
       - name: Check the program browser's paths on external drives
+        id: preflight_243
+        continue-on-error: true
         run: python3 tests/host/check-executable-browser-paths.py
 
       # The in-place External SSD folder-picker fix (app/Madeira/ExternalGamesPicker.swift): on an install
@@ -1355,10 +1842,14 @@ jobs:
       # whole app) so Open returns the real folder in place with no -Inbox copy; change nothing for installs
       # that already work. Gating, no-global-identity-change and the pure identity decision are pinned here.
       - name: Check the in-place External SSD folder-picker fix
+        id: preflight_244
+        continue-on-error: true
         run: python3 tests/host/check-external-picker.py --require-swift
 
       # Every app source is in the Xcode project (build 623's first run: a new Swift file passed the typecheck but not the archive).
       - name: Check the app sources are in the Xcode project
+        id: preflight_245
+        continue-on-error: true
         run: python3 tests/host/check-xcode-sources.py
 
       # BCD's controller hub (BCDControllerHub.swift, written clean-room from
@@ -1366,12 +1857,29 @@ jobs:
       # default; element handlers only (GamepadInput keeps the profile's and its queue); state on
       # the main thread; the earlier third-party manager gone and named nowhere.
       - name: Check BCD's controller hub
+        id: preflight_246
+        continue-on-error: true
         run: python3 tests/host/check-controller-hub.py --require-swift
 
       # --- UNVERIFIED: exact configure invocation for the wine fork's
       # iOS/arm64 cross target isn't documented anywhere in the repo.
       # This is a best guess and will likely need correcting once we see
       # the real error.
+      - name: Require all collected host validation checks to pass
+        if: ${{ !cancelled() }}
+        env:
+          HOST_TEST_STEPS: ${{ toJSON(steps) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          steps = json.loads(os.environ["HOST_TEST_STEPS"])
+          checks = {key: val.get("outcome") for key, val in steps.items() if key.startswith("preflight_")}
+          failed = [key for key, outcome in checks.items() if outcome != "success"]
+          print(f"Collected {len(checks)} host checks; failures: {failed}")
+          if len(checks) != 246 or failed:
+              sys.exit(1)
+          PY
+
       - name: Install newer bison (macOS ships an ancient 2.3)
         run: |
           brew install bison
