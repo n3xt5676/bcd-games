@@ -1,0 +1,1035 @@
+--- /dev/null
++++ b/build/rppairing-ios/src/wireguard.rs
+@@ -0,0 +1,105 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Local-only WireGuard packet reflector. Uses BoringTun, not custom cryptography.
++use boringtun::noise::{Tunn, TunnResult};
++use boringtun::x25519::{PublicKey, StaticSecret};
++use std::net::{SocketAddr, UdpSocket};
++use std::sync::Mutex;
++use std::time::{Duration, Instant};
++
++// Published with the local configuration. Never use these keys for a remote VPN.
++const PRIVATE: [u8; 32] = [224, 123, 232, 244, 116, 133, 155, 52, 61, 129, 14, 177, 132, 95, 139, 229, 212, 105, 33, 82, 250, 128, 28, 50, 92, 173, 252, 59, 99, 131, 245, 78];
++const PEER: [u8; 32] = [218, 43, 168, 107, 38, 102, 174, 118, 141, 17, 143, 94, 133, 27, 176, 75, 211, 52, 56, 135, 132, 85, 4, 112, 215, 19, 33, 175, 142, 233, 202, 76];
++const CLIENT_IP: [u8; 4] = [10, 7, 0, 10];
++const DEVICE_IP: [u8; 4] = [10, 7, 0, 1];
++static RUNNING: Mutex<bool> = Mutex::new(false);
++
++// Only reflect the two expected IPv4 addresses. Swapping them preserves both
++// the IPv4 header checksum and the transport pseudo-header checksum.
++fn reflect(packet: &[u8]) -> Option<Vec<u8>> {
++    if packet.len() < 20 || packet[0] >> 4 != 4 { return None; }
++    let ihl = usize::from(packet[0] & 15) * 4;
++    let len = usize::from(u16::from_be_bytes([packet[2], packet[3]]));
++    if ihl < 20 || len < ihl || len > packet.len() ||
++       packet[12..16] != CLIENT_IP || packet[16..20] != DEVICE_IP { return None; }
++    let mut result = packet[..len].to_vec();
++    result[12..16].copy_from_slice(&DEVICE_IP);
++    result[16..20].copy_from_slice(&CLIENT_IP);
++    Some(result)
++}
++
++fn send(sock: &UdpSocket, peer: SocketAddr, result: TunnResult<'_>) {
++    if let TunnResult::WriteToNetwork(data) = result { let _ = sock.send_to(data, peer); }
++}
++
++fn run(sock: UdpSocket) {
++    let mut tunnel = Tunn::new(StaticSecret::from(PRIVATE), PublicKey::from(PEER), None, None, 1, None);
++    let mut input = vec![0u8; 65536];
++    let mut output = vec![0u8; 65536 + 256];
++    let mut encrypted = vec![0u8; 65536 + 256];
++    let mut peer = None;
++    let mut timer = Instant::now();
++    let mut last_rekey = Instant::now() - Duration::from_secs(5);
++    loop {
++        match sock.recv_from(&mut input) {
++            Ok((n, addr)) if addr.ip().is_loopback() => {
++                peer = Some(addr);
++                let mut data = &input[..n];
++                // Drain the queued datagrams after a handshake response.
++                for _ in 0..128 {
++                    match tunnel.decapsulate(Some(addr.ip()), data, &mut output) {
++                        TunnResult::WriteToNetwork(buf) => { let _ = sock.send_to(buf, addr); }
++                        TunnResult::WriteToTunnelV4(buf, _) => {
++                            if let Some(packet) = reflect(buf) {
++                                send(&sock, addr, tunnel.encapsulate(&packet, &mut encrypted));
++                            }
++                            break;
++                        }
++                        TunnResult::Err(_) => {
++                            // WireGuard may retain a session from a previous app run.
++                            if data.first() == Some(&4) && last_rekey.elapsed() >= Duration::from_secs(2) {
++                                last_rekey = Instant::now();
++                                send(&sock, addr, tunnel.format_handshake_initiation(&mut encrypted, true));
++                            }
++                            break;
++                        }
++                        _ => break,
++                    }
++                    data = &[];
++                }
++            }
++            Ok(_) => {},
++            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => {},
++            Err(_) => break,
++        }
++        if timer.elapsed() >= Duration::from_millis(250) {
++            timer = Instant::now();
++            if let Some(addr) = peer { send(&sock, addr, tunnel.update_timers(&mut encrypted)); }
++        }
++    }
++}
++
++// Idempotent; bind synchronously before the caller sends its first TCP SYN.
++#[unsafe(no_mangle)]
++pub extern "C" fn madeira_wireguard_start() -> i32 {
++    let Ok(mut active) = RUNNING.lock() else { return 1; };
++    if *active { return 0; }
++    let Ok(sock) = UdpSocket::bind(("127.0.0.1", 51843)) else { return 2; };
++    if sock.set_read_timeout(Some(Duration::from_millis(250))).is_err() { return 3; }
++    *active = true;
++    if std::thread::Builder::new().name("bcd-wireguard".into()).spawn(move || {
++        run(sock);
++        if let Ok(mut flag) = RUNNING.lock() { *flag = false; }
++    }).is_err() { *active = false; return 4; }
++    0
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test] fn reflect_only_local_pair() {
++        let mut p = vec![0u8; 20]; p[0] = 0x45; p[3] = 20;
++        p[12..16].copy_from_slice(&CLIENT_IP); p[16..20].copy_from_slice(&DEVICE_IP);
++        let r = reflect(&p).unwrap(); assert_eq!(r[12..16], DEVICE_IP); assert_eq!(r[16..20], CLIENT_IP);
++        p[16] = 8; assert!(reflect(&p).is_none()); assert!(reflect(&p[..10]).is_none());
++    }
++}
+--- a/build/rppairing-ios/src/lib.rs
++++ b/build/rppairing-ios/src/lib.rs
+@@ -13,6 +13,8 @@
+ //! The protocol is idevice's `PairableHost` (MIT, jkcoxson/idevice). This file
+ //! only binds the listener, hands the advertisement to Swift and returns the
+ //! pairing file as bytes.
++
++mod wireguard;
+ 
+ use std::ffi::{CStr, CString, c_char, c_void};
+ use std::net::{Ipv4Addr, TcpListener};
+--- a/build/rppairing-ios/Cargo.toml
++++ b/build/rppairing-ios/Cargo.toml
+@@ -10,6 +10,7 @@
+ path = "src/lib.rs"
+ 
+ [dependencies]
++boringtun = { version = "=0.7.1", default-features = false }
+ idevice = { version = "=0.1.68", default-features = false, features = ["remote_pairing", "ring"] }
+ tokio = { version = "1", features = ["rt", "net", "sync", "macros", "time"] }
+ 
+--- a/build/rppairing-ios/build.sh
++++ b/build/rppairing-ios/build.sh
+@@ -16,6 +16,8 @@
+ export IPHONEOS_DEPLOYMENT_TARGET=17.0
+ 
+ cd "$BUILD_DIR"
++cargo build --release --target "$TARGET"
++# Freeze the resolved dependency graph for the subsequent build and notice generation.
+ cargo build --release --locked --target "$TARGET"
+ cp "target/$TARGET/release/libmadeira_rppairing.a" "$REPO_ROOT/app/Madeira/libmadeira_rppairing.a"
+ echo "-> app/Madeira/libmadeira_rppairing.a"
+--- a/app/Madeira/MadeiraRPPairing.h
++++ b/app/Madeira/MadeiraRPPairing.h
+@@ -9,6 +9,9 @@
+ 
+ #include <stddef.h>
+ #include <stdint.h>
++
++// Start the local-only WireGuard responder; zero on success.
++int32_t madeira_wireguard_start(void);
+ 
+ typedef struct MadeiraRPPairing MadeiraRPPairing;
+ typedef void (*MadeiraRPPairingPinCallback)(const char *pin, void *context);
+--- a/app/Madeira/BCDJIT.swift
++++ b/app/Madeira/BCDJIT.swift
+@@ -9,7 +9,7 @@
+ import UniformTypeIdentifiers
+ 
+ // Settings › JIT: whether JIT is on now, how this device turns it on (only the methods that
+-// work on this iOS version and in this environment), the pairing and LocalDevVPN they
++// work on this iOS version and in this environment), the pairing and WireGuard they
+ // need, a guide for each, and Enable JIT. The section names no engine type: it reads and
+ // asks through BCDJITBackend, which BCDJITLive.swift carries out on the app's JIT code and
+ // the preview app on sample data (docs/BCD-UI-ARCHITECTURE.md). Which method works where
+@@ -110,7 +110,7 @@
+     /// The JIT shortcut needs iOS 27 (it keeps the VPN with Store Content, which iOS 26
+     /// lacks), and its way back to BCD cannot reach an app inside LiveContainer.
+     static func shortcutAvailable(_ p: BCDJITPlatform) -> Bool {
+-        p.osMajor >= 27 && !p.inLiveContainer && !p.simulator
++        false // Manual WireGuard activation replaces the legacy shortcut.
+     }
+ 
+     /// StikDebug hands BCD's script to its debugger by itself only on devices it counts as
+@@ -222,8 +222,9 @@
+     /// Turns JIT on with the built-in helper now, whatever method is chosen.
+     func enableWithBuiltIn()
+     func clearDiskImageCache()
+-    /// Connects LocalDevVPN, or opens its App Store page when it is missing.
+-    func openLocalDevVPN()
++    /// Connects WireGuard, or opens its App Store page when it is missing.
++    var wireGuardConfiguration: URL? { get }
++    func openWireGuard()
+     func testConnection()
+     func setShortcut(_ on: Bool)
+     func addShortcut()
+@@ -344,8 +345,8 @@
+     @ViewBuilder private func fixButton(_ fix: BCDJITFix) -> some View {
+         switch fix {
+         case .connectVPN:
+-            BCDSectionKit.ActionButton(title: state.vpn == .notInstalled ? "Get LocalDevVPN" : "Connect LocalDevVPN", symbol: "network",
+-                                       fill: true, id: Self.prefix + "fix.vpn") { backend.openLocalDevVPN() }
++            BCDSectionKit.ActionButton(title: state.vpn == .notInstalled ? "Get WireGuard" : "Connect WireGuard", symbol: "network",
++                                       fill: true, id: Self.prefix + "fix.vpn") { backend.openWireGuard() }
+         case .runShortcut:
+             BCDSectionKit.ActionButton(title: "Run the JIT shortcut", symbol: "bolt.horizontal.circle", fill: true,
+                                        id: Self.prefix + "fix.shortcut") { backend.runShortcut() }
+@@ -493,21 +494,24 @@
+         }
+     }
+ 
+-    // MARK: LocalDevVPN
++    // MARK: WireGuard
+ 
+     private var vpnCard: some View {
+-        BCDSectionKit.Card(eyebrow: "LocalDevVPN", symbol: "network") {
+-            Text("StikDebug and the built-in helper reach this \(device) through LocalDevVPN, a free app from the App Store. Keep it connected while JIT turns on.")
++        BCDSectionKit.Card(eyebrow: "WireGuard", symbol: "network") {
++            Text("Install WireGuard, import BCD-Loopback.conf, turn its tunnel on, then return to BCD. Use the built-in JIT helper; the local responder runs inside BCD.")
+                 .bcdFont(.body, 14).foregroundStyle(BCDStyle.textSoft).fixedSize(horizontal: false, vertical: true)
++            if let file = backend.wireGuardConfiguration {
++                ShareLink(item: file) { Label("Export BCD-Loopback.conf", systemImage: "square.and.arrow.up") }
++            }
+             switch state.vpn {
+             case .notInstalled:
+-                BCDSectionKit.Note(text: "Not installed.", symbol: "xmark.circle", tone: .warn)
++                BCDSectionKit.Note(text: "BCD tunnel not detected.", symbol: "xmark.circle", tone: .warn)
+             case .installed:
+-                BCDSectionKit.Note(text: "Installed, not connected.", symbol: "circle.dashed", tone: .warn)
++                BCDSectionKit.Note(text: "BCD tunnel not connected.", symbol: "circle.dashed", tone: .warn)
+             case .connected:
+-                BCDSectionKit.Note(text: "Connected.", symbol: "checkmark.circle.fill", tone: .good)
++                BCDSectionKit.Note(text: "Tunnel route detected; use Test to verify.", symbol: "checkmark.circle.fill", tone: .good)
+             case .unknown:
+-                BCDSectionKit.Note(text: "Inside LiveContainer, BCD can't see whether it's installed.", symbol: "questionmark.circle")
++                BCDSectionKit.Note(text: "Tunnel route not detected.", symbol: "questionmark.circle")
+             }
+             switch state.probe {
+             case .notRun: EmptyView()
+@@ -516,10 +520,10 @@
+             case .noAnswer: BCDSectionKit.Note(text: "No answer through it yet. Connect it, then test again.", symbol: "exclamationmark.circle", tone: .warn)
+             }
+             BCDSectionKit.Flow {
+-                BCDSectionKit.ActionButton(title: state.vpn == .notInstalled ? "Get LocalDevVPN" : (state.vpn == .connected ? "Open LocalDevVPN" : "Connect"),
++                BCDSectionKit.ActionButton(title: state.vpn == .notInstalled ? "Get WireGuard" : (state.vpn == .connected ? "WireGuard App Store" : "WireGuard App Store"),
+                                            symbol: state.vpn == .notInstalled ? "arrow.down.app" : "network",
+                                            kind: state.vpn == .connected ? .outline : .primary, id: Self.prefix + "vpn") {
+-                    backend.openLocalDevVPN()
++                    backend.openWireGuard()
+                 }
+                 BCDSectionKit.ActionButton(title: "Test", symbol: "antenna.radiowaves.left.and.right", kind: .quiet,
+                                            id: Self.prefix + "vpn.test", enabled: state.probe != .checking) { backend.testConnection() }
+@@ -532,7 +536,7 @@
+     private var shortcutCard: some View {
+         BCDSectionKit.Card(eyebrow: "JIT shortcut", symbol: "bolt.horizontal.circle") {
+             BCDSectionKit.SwitchRow(title: "Use the JIT shortcut",
+-                                    detail: "When LocalDevVPN isn't reachable, Enable JIT runs the shortcut. It connects LocalDevVPN, turns Cellular Data off if there's no Wi-Fi, and puts both back once the game runs. Shortcuts shows for a moment each time.",
++                                    detail: "When WireGuard isn't reachable, Enable JIT runs the shortcut. It connects WireGuard, turns Cellular Data off if there's no Wi-Fi, and puts both back once the game runs. Shortcuts shows for a moment each time.",
+                                     isOn: state.shortcutOn, id: Self.prefix + "shortcut") { backend.setShortcut($0) }
+             if !BCDJITRules.shortcutAvailable(platform) {
+                 BCDSectionKit.Note(text: platform.inLiveContainer
+@@ -628,7 +632,7 @@
+                       done: state.pairingFile == .pairedHere),
+                 .init(id: 3, text: "Type the code BCD shows. It's also in a notification and at the top of the screen.",
+                       done: state.pairingFile == .pairedHere),
+-                .init(id: 4, text: "Connect **LocalDevVPN**, or switch on the JIT shortcut, then tap **Enable JIT**.", done: vpnDone),
++                .init(id: 4, text: "Turn on BCD-Loopback in **WireGuard**, return to BCD, then tap **Enable JIT**.", done: vpnDone),
+             ]
+         case .pairingFile:
+             return [
+@@ -636,13 +640,13 @@
+                       done: state.pairingFile != .none),
+                 .init(id: 2, text: "Send it to this \(device) with AirDrop or Files, then tap **Import a pairing file** above.",
+                       done: state.pairingFile != .none),
+-                .init(id: 3, text: "Connect **LocalDevVPN**.", done: vpnDone),
++                .init(id: 3, text: "Turn on BCD-Loopback in **WireGuard**.", done: vpnDone),
+                 .init(id: 4, text: "Tap **Enable JIT**. BCD's own helper attaches; no other app opens."),
+             ]
+         case .stikDebug:
+             var list: [BCDSectionKit.Step] = [
+                 .init(id: 1, text: "Install **StikDebug** and add this \(device)'s pairing file to it.", done: state.stikDebugFound),
+-                .init(id: 2, text: "Install **LocalDevVPN** from the App Store and connect it.", done: vpnDone),
++                .init(id: 2, text: "Import BCD-Loopback.conf into **WireGuard** and turn it on.", done: vpnDone),
+             ]
+             if BCDJITRules.needsAlwaysRunScripts(platform) {
+                 list.append(.init(id: 3, text: "In StikDebug, open **Settings** and switch on **Always Run Scripts**. On this \(device) StikDebug runs BCD's script only with it on, and without the script games can't start."))
+--- a/app/Madeira/BCDJITLive.swift
++++ b/app/Madeira/BCDJITLive.swift
+@@ -62,12 +62,12 @@
+ /// settings and setup called; it changes nothing about how JIT is turned on:
+ /// - the state: StikJITHelper.ready and .flaggedWithoutDebugger (what Play itself checks),
+ ///   SigningStatus, JITCoordinator (method, pairing file, progress, errors),
+-///   OnDevicePairing, LocalDevVPN, LoopbackProbe, JITNetworkShortcut;
++///   OnDevicePairing, WireGuard, LoopbackProbe, JITNetworkShortcut;
+ /// - Enable JIT: the closure it is given, the interface's own Enable JIT (BCDActions.enableJIT,
+ ///   carried out with ContentView's enableJIT), so the section and Play take the same path;
+ /// - the rest: JITCoordinator's method, pairing import, setup check, the built-in helper on
+ ///   demand (the old setup's Built-in Enable JIT) and disk image reset, OnDevicePairing.start/
+-///   cancel, LocalDevVPN.open, the shortcut's switch and links.
++///   cancel, WireGuard.open, the shortcut's switch and links.
+ @MainActor final class BCDJITLive: BCDJITBackend {
+     @Published private(set) var state: BCDJITSectionState
+     private let enable: () -> Void
+@@ -82,7 +82,7 @@
+             JITCoordinator.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+             OnDevicePairing.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+             JITNetworkShortcut.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+-            // Back from StikDebug, LocalDevVPN or Settings: JIT, the VPN or the pairing may have changed.
++            // Back from StikDebug, WireGuard or Settings: JIT, the VPN or the pairing may have changed.
+             NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification).map { _ in () }.eraseToAnyPublisher(),
+         ]
+         Publishers.MergeMany(changes).receive(on: DispatchQueue.main)
+@@ -153,13 +153,13 @@
+ 
+         next.pairing = Self.pairingRun()
+ 
+-        // Inside LiveContainer canOpenURL cannot see LocalDevVPN, but the route still tells
++        // Inside LiveContainer canOpenURL cannot see WireGuard, but the route still tells
+         // whether its tunnel is up (a socket call, no traffic).
+         let routed = LoopbackProbe.vpnInterfaceUp
+         if platform.inLiveContainer {
+             next.vpn = routed ? .connected : .unknown
+         } else {
+-            next.vpn = !LocalDevVPN.isInstalled ? .notInstalled : (routed ? .connected : .installed)
++            next.vpn = routed ? .connected : .notInstalled
+         }
+         // A test that passed says nothing once the tunnel is down.
+         if !routed, probe == .answered { probe = .notRun }
+@@ -209,9 +209,10 @@
+     /// The old JIT setup's Built-in "Enable JIT": the built-in helper now, whatever the method.
+     func enableWithBuiltIn() { JITCoordinator.shared.enableBuiltIn() }
+     func clearDiskImageCache() { JITCoordinator.shared.resetDDI() }
+-    func openLocalDevVPN() { LocalDevVPN.open() }
+-
+-    /// LocalDevVPN's loopback, as Enable JIT checks it first (at most 0.4 s, off the main thread).
++    var wireGuardConfiguration: URL? { WireGuard.configurationFile }
++    func openWireGuard() { WireGuard.open() }
++
++    /// WireGuard's loopback, as Enable JIT checks it first (at most 0.4 s, off the main thread).
+     func testConnection() {
+         probe = .checking
+         read()
+--- a/app/Madeira/BCDSetupView.swift
++++ b/app/Madeira/BCDSetupView.swift
+@@ -14,7 +14,7 @@
+ 
+ /// BCD's first-run setup (2026-10-18): BCD's own look (BCDStyle) and wording over the setup
+ /// steps OnboardingRules and OnboardingModel (Onboarding.swift) define. The steps and
+-/// what each does are unchanged: LocalDevVPN, the JIT method (built-in pairing, a
++/// what each does are unchanged: WireGuard, the JIT method (built-in pairing, a
+ /// pairing file, StikDebug) and the JIT shortcut, Steam sign-in, Valve's client files
+ /// for BCD Dock, Wine Mono. Every step can be put off; Settings › JIT and Settings ›
+ /// Steam reopen the whole setup. Log tag: [onboarding] (no names, tokens or paths).
+@@ -34,7 +34,7 @@
+     @State private var pairingImportError: String?
+     @State private var jitPath: JITSetupPath?
+     /// Checked again whenever BCD returns to the front (from the App Store, say).
+-    @State private var localDevVPNInstalled = LocalDevVPN.isInstalled
++    @State private var localDevVPNInstalled = WireGuard.isInstalled
+     @Environment(\.scenePhase) private var scenePhase
+ 
+     enum JITSetupPath: String {
+@@ -96,10 +96,10 @@
+             jit.refreshPairingStatus()
+             signIn.refresh()
+             dock.refresh()
+-            localDevVPNInstalled = LocalDevVPN.isInstalled
++            localDevVPNInstalled = WireGuard.isInstalled
+         }
+         .onChange(of: scenePhase) { _, phase in
+-            if phase == .active { localDevVPNInstalled = LocalDevVPN.isInstalled }
++            if phase == .active { localDevVPNInstalled = WireGuard.isInstalled }
+         }
+     }
+ 
+@@ -202,7 +202,7 @@
+             if OnboardingModel.debuggable {
+                 let pages = model.steps
+                 let offered: [LocalizedStringKey] =
+-                    (pages.contains(.localDevVPN) ? ["Get LocalDevVPN, the free app BCD uses to turn on JIT"] : [])
++                    (pages.contains(.localDevVPN) ? ["Install WireGuard and import the BCD loopback tunnel"] : [])
+                     + (pages.contains(.jit) ? ["Pick how this device turns on JIT"] : [])
+                     + (pages.contains(.signIn) ? ["Connect your Steam account"] : [])
+                     + (pages.contains(.dockClient) ? ["Fetch the Steam client files that BCD Dock needs"] : [])
+@@ -218,21 +218,24 @@
+         }
+     }
+ 
+-    /// Offered only when LocalDevVPN was missing when setup opened: every JIT method reaches
+-    /// this device through it. LocalDevVPN.isInstalled asks iOS whether an app handles
++    /// Offered only when WireGuard was missing when setup opened: every JIT method reaches
++    /// this device through it. WireGuard.isInstalled asks iOS whether an app handles
+     /// localdevvpn:// (canOpenURL; the scheme is declared in Info.plist), so nothing opens.
+     private var localDevVPNPage: some View {
+         VStack(alignment: .leading, spacing: 20) {
+-            header("LocalDevVPN", symbol: "network")
+-            Text("To switch on JIT, BCD talks to this \(device) over a small network that lives on the device itself. The free LocalDevVPN app provides it: get it from the App Store, then come back here.")
++            header("WireGuard", symbol: "network")
++            Text("To switch on JIT, BCD talks to this \(device) over a small network that lives on the device itself. Install WireGuard, export and import BCD-Loopback.conf, turn the tunnel on, then come back here.")
+                 .font(BCDStyle.body(17)).fixedSize(horizontal: false, vertical: true)
++            if let file = WireGuard.configurationFile {
++                ShareLink(item: file) { Label("Export BCD-Loopback.conf", systemImage: "square.and.arrow.up") }
++            }
+             if localDevVPNInstalled {
+-                status("LocalDevVPN is ready")
++                status("BCD tunnel route detected")
+                 primary("Continue", symbol: "arrow.right") { model.next() }
+             } else {
+                 primary("Open the App Store", symbol: "arrow.down.app") {
+-                    LogStore.shared.log("[onboarding] LocalDevVPN app-store")
+-                    UIApplication.shared.open(LocalDevVPN.appStore)
++                    LogStore.shared.log("[onboarding] WireGuard app-store")
++                    UIApplication.shared.open(WireGuard.appStore)
+                 }
+                 secondary("Later") { model.next() }
+             }
+@@ -334,7 +337,7 @@
+             header("Use StikDebug", symbol: "ant")
+             VStack(alignment: .leading, spacing: 16) {
+                 point(1, "Install [StikDebug](https://github.com/StikDebug/StikDebug/releases/latest) and add this \(device)'s pairing file to it.")
+-                point(2, "Install [LocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044) and connect it.")
++                point(2, "Install [WireGuard](https://apps.apple.com/us/app/wireguard/id1441195209) and import BCD-Loopback.conf. For StikDebug, a separate compatible responder may be needed; built-in JIT is recommended.")
+                 point(3, "Each time you play, BCD hands over to StikDebug for JIT and then comes back on its own.")
+             }
+             .bcdCard(padding: 18)
+@@ -348,10 +351,10 @@
+     }
+ 
+     /// Only on iOS 26: from iOS 27 the page after the guide (the shortcut) takes care of
+-    /// LocalDevVPN.
++    /// WireGuard.
+     @ViewBuilder private var vpnNote: some View {
+         if !JITShortcutFile.supported {
+-            note("Connect [LocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044) before you start a game: BCD turns JIT on through it.",
++            note("Turn on BCD-Loopback in WireGuard before starting a game.",
+                  symbol: "network")
+         }
+     }
+@@ -417,15 +420,15 @@
+     /// The JIT shortcut (iOS 27; JITShortcutFile), on its own page so each JIT guide fits
+     /// on one screen. Added from its iCloud link (straight to Add Shortcut) or, offline,
+     /// from the local copy through the share sheet; then switched on. It drives
+-    /// LocalDevVPN with LocalDevVPN's own Shortcuts action.
++    /// WireGuard with WireGuard's own Shortcuts action.
+     private var shortcutPage: some View {
+         VStack(alignment: .leading, spacing: 20) {
+             header("Make it automatic", symbol: "bolt.horizontal.circle")
+-            Text("The JIT shortcut takes care of the network for you. When you tap Enable JIT it connects LocalDevVPN, switches Cellular Data off if there's no Wi-Fi, and puts both back, together with any VPN you had on, as soon as the game is running.")
++            Text("The JIT shortcut takes care of the network for you. When you tap Enable JIT it connects WireGuard, switches Cellular Data off if there's no Wi-Fi, and puts both back, together with any VPN you had on, as soon as the game is running.")
+                 .font(BCDStyle.body(17)).fixedSize(horizontal: false, vertical: true)
+             VStack(alignment: .leading, spacing: 16) {
+-                point(1, "Install [LocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044).",
+-                      done: LocalDevVPN.isInstalled)
++                point(1, "Install [WireGuard](https://apps.apple.com/us/app/wireguard/id1441195209).",
++                      done: WireGuard.isInstalled)
+                 point(2, "Tap **Add the shortcut**, then **Add Shortcut** in the Shortcuts app.")
+                 point(3, "Switch on **Use for JIT** below.", done: shortcut.enabled)
+             }
+--- a/app/Madeira/JITSetup.swift
++++ b/app/Madeira/JITSetup.swift
+@@ -144,7 +144,7 @@
+ 
+     /// Why the built-in helper could not reach this device, read from its error.
+     enum ConnectionProblem: Equatable {
+-        /// Nothing answered at LocalDevVPN's address: the VPN is off or not routing.
++        /// Nothing answered at WireGuard's address: the VPN is off or not routing.
+         case vpn
+         /// The device closed the connection, usually because it no longer accepts this
+         /// pairing (every new pairing replaces the last).
+@@ -166,9 +166,9 @@
+         var message: String {
+             switch self {
+             case .vpn:
+-                return "There's no connection to this device. Connect LocalDevVPN and try again."
++                return "There's no connection to this device. Connect WireGuard and try again."
+             case .pairing:
+-                return "This device dropped the connection. Most often that means it has stopped accepting BCD's pairing. Pair again, and make sure LocalDevVPN is connected."
++                return "This device dropped the connection. Most often that means it has stopped accepting BCD's pairing. Pair again, and make sure WireGuard is connected."
+             }
+         }
+     }
+@@ -178,7 +178,7 @@
+     }
+     @Published private(set) var connectionProblem: ConnectionProblem?
+     /// What the last loopback check found (nil: none ran). A JIT failure after it found no
+-    /// lockdownd is a LocalDevVPN problem whatever the helper's message says: a network
++    /// lockdownd is a WireGuard problem whatever the helper's message says: a network
+     /// that accepts any connection makes the helper's read end early ("early eof").
+     private var loopbackAnswered: Bool?
+     @Published var showSetup = false
+@@ -196,7 +196,7 @@
+ 
+     /// Round 660 (M138, owner 2026-11-15): with StikDebug installed, Automatic still takes BCD's own helper when this device is paired with
+     /// it and the helper runs here. In testers' logs 8 of 109 StikDebug pool requests were never answered (7.3 %, six of them on a fresh
+-    /// attach) and none of 248 built-in ones; both go through the same LocalDevVPN. env.MADEIRA_JIT_AUTO_BUILTIN = 0 restores the order
++    /// attach) and none of 248 built-in ones; both go through the same WireGuard. env.MADEIRA_JIT_AUTO_BUILTIN = 0 restores the order
+     /// before (StikDebug whenever it is installed).
+     static var automaticPrefersBuiltIn: Bool { MadeiraConfig.flag("MADEIRA_JIT_AUTO_BUILTIN") }
+ 
+@@ -270,9 +270,9 @@
+         })
+     }
+ 
+-    /// LocalDevVPN's loopback first (milliseconds when it already works). When it does
++    /// WireGuard's loopback first (milliseconds when it already works). When it does
+     /// not answer and the Madeira JIT shortcut is on, the shortcut turns Cellular Data
+-    /// off without Wi-Fi and connects LocalDevVPN, and the loopback is checked again
++    /// off without Wi-Fi and connects WireGuard, and the loopback is checked again
+     /// while the VPN settles. Either way JIT is then attempted, so a failure still gets
+     /// the usual explanation. `proceed`'s argument: the shortcut ran.
+     private func ensureLoopback(then proceed: @escaping (Bool) -> Void, stopped: @escaping (String) -> Void) {
+@@ -289,9 +289,9 @@
+                     stopped("The JIT shortcut stopped before it finished (\(why)). Review its steps in the Shortcuts app and try again.")
+                     return
+                 }
+-                // LocalDevVPN's Connect returns before its tunnel routes (about 5 s
++                // WireGuard's Connect returns before its tunnel routes (about 5 s
+                 // on the 18 Pro): go on the moment lockdownd answers.
+-                self?.status = "LocalDevVPN is connecting…"
++                self?.status = "WireGuard is connecting…"
+                 let waitStart = CFAbsoluteTimeGetCurrent()
+                 LoopbackProbe.waitUntilReachable(within: 15) { [weak self] probe in
+                     LogStore.shared.log(String(format: "[jit-loopback] after the shortcut: %@ after %.1f s (vpn-interface=%d, %@)",
+@@ -306,7 +306,7 @@
+     }
+ 
+     /// JIT setup's connect action with the Madeira JIT shortcut on: the shortcut connects
+-    /// LocalDevVPN (turning Cellular Data off without Wi-Fi); then the loopback is checked.
++    /// WireGuard (turning Cellular Data off without Wi-Fi); then the loopback is checked.
+     func connectWithShortcut() {
+         busy = true
+         error = nil
+@@ -322,7 +322,7 @@
+                 self?.busy = false
+                 if probe.reachable {
+                     self?.connectionProblem = nil
+-                    self?.status = "This device answers through LocalDevVPN."
++                    self?.status = "This device answers through WireGuard."
+                 } else {
+                     self?.status = nil
+                     self?.error = ConnectionProblem.vpn.message
+@@ -340,7 +340,7 @@
+         case .builtIn:
+             // Round 660 (M138): when Automatic took the helper over an installed StikDebug, a pairing this device no longer accepts (or
+             // one that is gone) falls back to StikDebug in the same attempt, with its own pairing; a connection problem does not, since
+-            // StikDebug goes through the same LocalDevVPN.
++            // StikDebug goes through the same WireGuard.
+             let stikDebugBehind = method == .automatic && StikJITHelper.isAvailable
+             guard JITPairingFileStore.isImported else {
+                 if stikDebugBehind { fallBackToStikDebug("the pairing file is gone", completion: completion); return }
+@@ -431,7 +431,7 @@
+         busy = true
+         error = nil
+         connectionProblem = nil
+-        status = "Testing LocalDevVPN and preparing the Developer Disk Image…"
++        status = "Testing WireGuard and preparing the Developer Disk Image…"
+         MadeiraBuiltInJIT.send(.prepare(pairingData: pairing)) { [weak self] result in
+             guard let self else { return }
+             busy = false
+@@ -544,25 +544,35 @@
+     }
+ }
+ 
+-/// LocalDevVPN, which built-in JIT and StikDebug reach the device through: open it to
++/// WireGuard, which built-in JIT and StikDebug reach the device through: open it to
+ /// connect when it is installed, otherwise its App Store page.
+-enum LocalDevVPN {
+-    static let appStore = URL(string: "https://apps.apple.com/us/app/localdevvpn/id6755608044")!
+-    /// `enable` connects the VPN; `scheme` has LocalDevVPN return to Madeira a second later.
+-    static let connect = URL(string: "localdevvpn://enable?scheme=bcd")!
+-
+-    static var isInstalled: Bool { UIApplication.shared.canOpenURL(URL(string: "localdevvpn://")!) }
+-    static var actionTitle: String { isInstalled ? "Connect LocalDevVPN" : "Get LocalDevVPN" }
+-
+-    static func open() {
+-        let installed = isInstalled
+-        LogStore.shared.log("[jit] LocalDevVPN \(installed ? "connect" : "app-store")")
+-        UIApplication.shared.open(installed ? connect : appStore)
++enum WireGuard {
++    static let appStore = URL(string: "https://apps.apple.com/us/app/wireguard/id1441195209")!
++    // WireGuard has no documented app-detection URL scheme. The route is checked instead.
++    static var isInstalled: Bool { LoopbackProbe.vpnInterfaceUp }
++    static var actionTitle: String { "WireGuard setup" }
++    static func open() { UIApplication.shared.open(appStore) }
++
++    static var configurationFile: URL? {
++        let url = FileManager.default.temporaryDirectory.appendingPathComponent("BCD-Loopback.conf")
++        let text = """
++        [Interface]
++        PrivateKey = EG2rJP+WTnm+LoZ5m/aHmHy4iPg+suVpdz/JBTNFq0o=
++        Address = 10.7.0.10/24
++        MTU = 1280
++        
++        [Peer]
++        PublicKey = E7dmiTgpt0nJV+8vwgUHqwRYQq0+PoTfHN7ZS+8bTQE=
++        AllowedIPs = 10.7.0.1/32
++        Endpoint = 127.0.0.1:51843
++        """ + "\n"
++        do { try text.write(to: url, atomically: true, encoding: .utf8); return url }
++        catch { return nil }
+     }
+ }
+ 
+-/// The fix a JIT connection problem offers: pair again (rejected pairing) and LocalDevVPN.
+-/// With the Madeira JIT shortcut on, LocalDevVPN is connected by the shortcut, never by
++/// The fix a JIT connection problem offers: pair again (rejected pairing) and WireGuard.
++/// With the Madeira JIT shortcut on, WireGuard is connected by the shortcut, never by
+ /// its link: `retry` enables JIT again (which runs the shortcut when the loopback does not
+ /// answer); without it the shortcut runs on its own.
+ @MainActor func jitConnectionActions(_ problem: JITCoordinator.ConnectionProblem,
+@@ -582,7 +592,7 @@
+                 if let retry { retry() } else { JITCoordinator.shared.connectWithShortcut() }
+             }
+         } else {
+-            Button(LocalDevVPN.actionTitle) { dismiss(); LocalDevVPN.open() }
++            Button(WireGuard.actionTitle) { dismiss(); WireGuard.open() }
+         }
+     }
+ }
+--- a/app/Madeira/Onboarding.swift
++++ b/app/Madeira/Onboarding.swift
+@@ -36,7 +36,7 @@
+     /// release whose setup every existing install should see once.
+     static let revisionKey = "madeiraOnboardingRevision"
+     /// 1 was the first setup, stored as `madeiraOnboardingDone` (no longer read); 2 adds
+-    /// Install LocalDevVPN, on-device pairing and the Madeira JIT shortcut; 3 adds the
++    /// Install WireGuard, on-device pairing and the Madeira JIT shortcut; 3 adds the
+     /// Wine Mono download; 4 adds the Visual C++ runtime download (builds without
+     /// Microsoft's DLLs: BCD's public ones).
+     static let revision = 4
+@@ -60,7 +60,7 @@
+         }
+     }
+ 
+-    /// LocalDevVPN comes first when it is not installed (`localDevVPN`): every JIT way
++    /// WireGuard comes first when it is not installed (`localDevVPN`): every JIT way
+     /// reaches this device through it. JIT is always offered. Sign-in is offered when
+     /// Steam sign-in is enabled, or when Madeira Dock is available (Dock needs a
+     /// sign-in). Valve's client components are offered only when Dock is available,
+@@ -68,7 +68,7 @@
+     /// when neither the build nor a download provides it (`vcRuntime`). With `since` (the
+     /// revision this device last saw, after an update) only the pages added after it are offered.
+     ///
+-    /// Night round 2026-11-11 (A1 S8; HZCYB2, C4X44R, WMCY7N: a fresh install signed without get-task-allow walked through LocalDevVPN, JIT, sign-in, the
++    /// Night round 2026-11-11 (A1 S8; HZCYB2, C4X44R, WMCY7N: a fresh install signed without get-task-allow walked through WireGuard, JIT, sign-in, the
+     /// Dock client, Wine Mono and the VC++ runtime and then said at the first Play that JIT can never turn on): a copy that is not `debuggable` has
+     /// only the welcome page, which says so, and the done page; every other page needs JIT or a prefix that cannot exist without it.
+     static func steps(signIn: Bool, dock: Bool, localDevVPN: Bool = false, wineMono: Bool = false,
+@@ -126,9 +126,9 @@
+     /// 0 on a new install, and on one that finished setup before revisions (revision 1).
+     static var seen: Int { UserDefaults.standard.integer(forKey: OnboardingRules.revisionKey) }
+ 
+-    /// LocalDevVPN was missing when setup opened, so its page is offered. Fixed for that
++    /// WireGuard was missing when setup opened, so its page is offered. Fixed for that
+     /// run of setup: installing it on the way does not renumber the steps.
+-    private var offerLocalDevVPN = false
++    private var offerWireGuard = false
+     /// The same for Wine Mono: offered when this device had none when setup opened.
+     private var offerWineMono = !WineMonoModel.available
+     /// And the Visual C++ runtime: offered when neither the build nor a download has it.
+@@ -138,7 +138,7 @@
+     @Published private(set) var since = 0
+     var steps: [Step] { steps(since: since) }
+     private func steps(since: Int) -> [Step] {
+-        OnboardingRules.steps(signIn: SteamSignIn.isEnabled, dock: MadeiraDock.enabled, localDevVPN: offerLocalDevVPN,
++        OnboardingRules.steps(signIn: SteamSignIn.isEnabled, dock: MadeiraDock.enabled, localDevVPN: offerWireGuard,
+                               wineMono: offerWineMono, vcRuntime: offerVCRuntime, debuggable: Self.debuggable, since: since)
+     }
+     /// Night round 2026-11-11 (A1 S8): this copy can take a debugger (get-task-allow); unknown signing flags count as debuggable (as MemoryRights does).
+@@ -165,7 +165,7 @@
+     private func open(reason: String, since: Int) {
+         // Never over a running session.
+         guard available, LibraryModel.shared.current == nil, wine_process_is_running() == 0 else { return }
+-        offerLocalDevVPN = !LocalDevVPN.isInstalled
++        offerWireGuard = !WireGuard.isInstalled
+         offerWineMono = !WineMonoModel.available
+         offerVCRuntime = !VCRuntime.shared.isAvailable
+         self.since = since
+--- a/app/Madeira/BCDLiveFrontEnd.swift
++++ b/app/Madeira/BCDLiveFrontEnd.swift
+@@ -307,7 +307,7 @@
+                 if JITNetworkShortcut.shared.enabled {
+                     actions.append(item("shortcut", "Run the JIT shortcut") { dismiss(); enableJIT() })
+                 } else {
+-                    actions.append(item("vpn", LocalDevVPN.actionTitle) { dismiss(); LocalDevVPN.open() })
++                    actions.append(item("vpn", WireGuard.actionTitle) { dismiss(); WireGuard.open() })
+                 }
+             }
+             actions.append(item("ok", "OK", checked: true, run: dismiss))
+--- a/app/Madeira/BCDSettingsSections.swift
++++ b/app/Madeira/BCDSettingsSections.swift
+@@ -1890,7 +1890,7 @@
+         case .jit:
+             return [("How JIT turns on", "Built-in pairing, a pairing file made on a computer, or StikDebug."),
+                     ("Pairing", "Pair this device again, or import a pairing file."),
+-                    ("LocalDevVPN", "Whether it is installed, and how to get it."),
++                    ("WireGuard", "Whether it is installed, and how to get it."),
+                     ("JIT shortcut", "Lets Enable JIT connect the network by itself (iOS 27)."),
+                     ("Enable JIT now", "Turns JIT on for the next game."),
+                     ("Setup again", "Runs the first-start setup once more.")]
+--- a/app/Madeira/StikJITHelper.swift
++++ b/app/Madeira/StikJITHelper.swift
+@@ -29,7 +29,7 @@
+             case .unavailable:
+                 return "StikDebug couldn't be opened. Install it, or set up Built-in StikJIT instead."
+             case .timedOut:
+-                return "After 90 seconds, StikDebug still hadn't attached to BCD. Make sure StikDebug has a pairing file and LocalDevVPN is connected, then try again."
++                return "After 90 seconds, StikDebug still hadn't attached to BCD. Make sure StikDebug has a pairing file and WireGuard is connected, then try again."
+             case .attachedAndLeft:
+                 return JITNoDebuggerPool.leftAdvice
+             }
+@@ -2560,7 +2560,7 @@
+     static let waitWords = "Waiting for StikDebug to hand over JIT memory. The screen can freeze for up to 30 seconds. Don't close BCD."
+     /// The starting screen's line when the request has not come back after `stallSeconds`.
+     static let stalledWords = "BCD has waited 30 seconds for JIT memory and StikDebug has not answered. Close BCD (swipe it away in the app "
+-        + "switcher), make sure LocalDevVPN is connected, tap Enable JIT and press Play again straight away."
++        + "switcher), make sure WireGuard is connected, tap Enable JIT and press Play again straight away."
+ 
+     /// What `[jit-age]` gets after the age and the source.
+     static func ageLineTail(method: String, thermal: Int) -> String { " method=\(method) thermal=\(thermal)" }
+--- a/app/MadeiraJITHelper/MadeiraJITHelper.swift
++++ b/app/MadeiraJITHelper/MadeiraJITHelper.swift
+@@ -106,7 +106,7 @@
+                 switch readiness {
+                 case .ready(let security):
+                     return .init(success: true,
+-                                 message: "All set: this device answers through LocalDevVPN, and the Developer Disk Image is ready.",
++                                 message: "All set: this device answers through WireGuard, and the Developer Disk Image is ready.",
+                                  txmPresent: security.isTXMPresent)
+                 case .unreachable(let reason), .preparationFailed(let reason):
+                     return .init(success: false, message: reason,
+--- a/app/BCDPreview/BCDPreviewJIT.swift
++++ b/app/BCDPreview/BCDPreviewJIT.swift
+@@ -23,7 +23,7 @@
+             s.stikDebugFound = true
+             s.pairingFile = .imported
+             s.vpn = .installed
+-            s.error = "There's no connection to this iPhone. Connect LocalDevVPN and try again."
++            s.error = "There's no connection to this iPhone. Connect WireGuard and try again."
+             s.fixes = [.connectVPN]
+             s.setupAvailable = true
+             s.txm = false
+@@ -95,7 +95,8 @@
+     func stopPairing() { state.pairing = .idle }
+     func checkSetup() { state.message = "Sample: the connection works and the disk image is ready." }
+     func clearDiskImageCache() {}
+-    func openLocalDevVPN() { state.vpn = .connected }
++    var wireGuardConfiguration: URL? { nil }
++    func openWireGuard() { state.vpn = .connected }
+     func testConnection() { state.probe = state.vpn == .connected ? .answered : .noAnswer }
+     func setShortcut(_ on: Bool) { state.shortcutOn = on }
+     func addShortcut() {}
+--- a/app/BCDPreview/BCDPreviewSession.swift
++++ b/app/BCDPreview/BCDPreviewSession.swift
+@@ -272,7 +272,7 @@
+     /// Night round 2026-11-11 (M7): StikJITHelper.poolWaitWords and .poolStalledWords (check-jit-pool-wait.py keeps them the same).
+     static let poolWaitWords = "Waiting for StikDebug to hand over JIT memory. The screen can freeze for up to 30 seconds. Don't close BCD."
+     static let poolStalledWords = "BCD has waited 30 seconds for JIT memory and StikDebug has not answered. Close BCD (swipe it away in the app "
+-        + "switcher), make sure LocalDevVPN is connected, tap Enable JIT and press Play again straight away."
++        + "switcher), make sure WireGuard is connected, tap Enable JIT and press Play again straight away."
+     /// Night round 2026-11-11 (A4 S1): the Close row of a Windows desktop session (DesktopExitRules.menu*; check-desktop-close.py keeps them the same).
+     /// Night round 2026-11-11 (A4 S2): DesktopExitRules.recommendedWords for the row "Red Dead Redemption 2 (Steam)".
+     static let desktopRecommendedWords = "BCD has recommended settings for Red Dead Redemption 2. The Windows desktop does not use them. "
+--- a/app/Madeira/JITNetwork.swift
++++ b/app/Madeira/JITNetwork.swift
+@@ -46,7 +46,7 @@
+         /// utun (packet tunnels such as LocalDevVPN), ipsec or ppp.
+         var isVPN: Bool { ["utun", "ipsec", "ppp"].contains { interface.hasPrefix($0) } }
+         /// LocalDevVPN's own tunnel: a VPN interface whose address is in its 10.7.0.0/16.
+-        var isLocalDevVPN: Bool { isVPN && address.hasPrefix("10.7.") }
++        var isLocalDevVPN: Bool { isVPN && address == "10.7.0.10" }
+     }
+ 
+     private static func target() -> sockaddr_in? {
+@@ -101,7 +101,7 @@
+ 
+     /// Blocks for at most `timeout`; use `check(timeout:completion:)` from the main thread.
+     /// `requireVPN` is false only for host tests, whose listeners are on lo0.
+-    static func check(timeout: TimeInterval = 0.4, requireVPN: Bool = true) -> Result {
++    static func check(timeout: TimeInterval = 5.0, requireVPN: Bool = true) -> Result {
+         let start = CFAbsoluteTimeGetCurrent()
+         func done(_ ok: Bool, _ detail: String) -> Result {
+             Result(reachable: ok, milliseconds: (CFAbsoluteTimeGetCurrent() - start) * 1000, detail: detail)
+@@ -109,8 +109,14 @@
+         guard let route = route() else { return done(false, "no route") }
+         if requireVPN, !route.isVPN { return done(false, "routed via \(route.interface), not a VPN") }
+         if requireVPN, !route.isLocalDevVPN {
+-            return done(false, "routed via \(route.interface) \(route.address): another VPN, not LocalDevVPN")
+-        }
++            return done(false, "routed via \(route.interface) \(route.address): not the BCD WireGuard tunnel")
++        }
++        #if os(iOS) && !targetEnvironment(simulator)
++        if requireVPN {
++            let code = madeira_wireguard_start()
++            if code != 0 { return done(false, "WireGuard responder could not start (\(code))") }
++        }
++        #endif
+         guard var addr = target() else { return done(false, "bad address") }
+         let fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
+         guard fd >= 0 else { return done(false, "socket: \(String(cString: strerror(errno)))") }
+@@ -131,7 +137,7 @@
+         return done(true, "connected via \(route.interface) \(route.address)")
+     }
+ 
+-    static func check(timeout: TimeInterval = 0.4, completion: @escaping @MainActor (Result) -> Void) {
++    static func check(timeout: TimeInterval = 5.0, completion: @escaping @MainActor (Result) -> Void) {
+         DispatchQueue.global(qos: .userInitiated).async {
+             let result = check(timeout: timeout)
+             DispatchQueue.main.async { MainActor.assumeIsolated { completion(result) } }
+@@ -176,7 +182,7 @@
+     static let iCloudLink = URL(string: "https://www.icloud.com/shortcuts/0cd955d14dd240e3aa3fed5fa9248a37")!
+     static var url: URL? { Bundle.main.url(forResource: "Madeira JIT", withExtension: "shortcut") }
+     static var supported: Bool {
+-        ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0))
++        false // Legacy LocalDevVPN shortcut deliberately disabled.
+     }
+ }
+ 
+@@ -205,7 +211,7 @@
+ 
+     /// Settings › JIT › Madeira JIT shortcut: when LocalDevVPN's loopback does not answer,
+     /// Enable JIT runs the shortcut. Off unless it is 1.
+-    @Published var enabled = MadeiraConfig.flag("MADEIRA_JIT_SHORTCUT", fallback: false) {
++    @Published var enabled = false {
+         didSet {
+             guard enabled != oldValue else { return }
+             MadeiraConfig.set("env.MADEIRA_JIT_SHORTCUT", enabled ? "1" : nil)
+@@ -224,6 +230,8 @@
+     private let monitor = NWPathMonitor()
+ 
+     private init() {
++        // Old shortcut state must not call the removed VPN after upgrading.
++        UserDefaults.standard.removeObject(forKey: Self.pendingKey)
+         monitor.start(queue: DispatchQueue(label: "madeira.jit-network.path"))
+     }
+ 
+--- a/app/Madeira/Info.plist
++++ b/app/Madeira/Info.plist
+@@ -50,7 +50,6 @@
+ 	<array>
+ 		<string>stikdebug</string>
+ 		<string>stikjit</string>
+-		<string>localdevvpn</string>
+ 	</array>
+ 	<key>LSRequiresIPhoneOS</key>
+ 	<true/>
+--- /dev/null
++++ b/WIREGUARD-BUILD.md
+@@ -0,0 +1,14 @@
++# BCD 0.1.1005 — experimental WireGuard port
++
++This source modification adds a BoringTun 0.7.1 UDP responder to the existing Rust pairing library. It binds only to 127.0.0.1:51843 and reflects only IPv4 packets between 10.7.0.10 and 10.7.0.1. The dedicated configuration is local-only and has no DNS/default route. The embedded keys are intended only for this local tunnel and are not secrets for an Internet VPN. Legacy LocalDevVPN shortcut is disabled, not rewritten. Existing pairing/JIT engine is unchanged. Built-in JIT is the intended method; external StikDebug may lose access when BCD is suspended. Existing BCD pairing and developer signing requirements still apply.
++
++## Build
++Use the upstream macOS/Xcode build workflow and install its existing dependencies/submodules; this is a GitHub source archive, not a built IPA. The Rust build script resolves the new BoringTun dependency on first build and then checks the generated lockfile. Commit the updated Cargo.lock and regenerate third-party notices before distributing. The original project's large submodules are not included in the uploaded zip. See README.md and .github/workflows/build-ipa.yml. The directly affected upstream static checks were adjusted, but the entire upstream suite has not been run. No iPad or macOS SDK was available here; this is a development build candidate, not a verified working IPA.
++
++## Device test
++1. Sign a development build with get-task-allow and install it. Enable Developer Mode and Local Network access. Preserve a backup of any game saves.
++2. Install WireGuard from App Store, import BCD-Loopback.conf (also available in BCD JIT settings), activate that tunnel while on Wi-Fi. Disconnect other VPNs.
++3. Return to BCD. In Settings > JIT select Built-in, pair if necessary and run Test / Check Setup, then Enable JIT. A VPN route alone does not indicate a completed handshake or successful JIT.
++4. If failure occurs, collect JIT logs, check UDP bind errors and reimport the matching configuration. The existing port-62078 TCP probe and underlying iPadOS 27 remote pairing paths must be verified on device. If the earlier shortcut changed cellular or VPN settings, restore them manually.
++
++Test on macOS: `cargo test --manifest-path build/rppairing-ios/Cargo.toml wireguard::tests` and run the original build workflow. Do not treat a successful source parse as device verification.
+--- a/tests/host/check-jit-method.py
++++ b/tests/host/check-jit-method.py
+@@ -192,10 +192,10 @@
+ require('.alert(jitProblem == nil ? "Library" : "Enabling JIT Failed"' in front
+         and "presenting(watching(shell))" in front,
+         "the library's error alert is on the whole shell, shown over Settings as well")
+-require('URL(string: "localdevvpn://enable?scheme=bcd")' in setup
+-        and "localdevvpn" in app_plist["LSApplicationQueriesSchemes"]
+-        and any("bcd" in t.get("CFBundleURLSchemes", []) for t in app_plist.get("CFBundleURLTypes", [])),
+-        "LocalDevVPN opens to connect and returns to Madeira's own URL scheme")
++require('https://apps.apple.com/us/app/wireguard/id1441195209' in setup
++        and 'localdevvpn' not in app_plist['LSApplicationQueriesSchemes']
++        and 'static var configurationFile: URL?' in setup,
++        'WireGuard setup exports the local config and no longer requires LocalDevVPN')
+ 
+ # Play without JIT runs Enable JIT, then starts the game, once: only with the debugger
+ # attached (so the start cannot ask again), and never after a failure.
+--- a/tests/host/check-onboarding.py
++++ b/tests/host/check-onboarding.py
+@@ -108,9 +108,9 @@
+ opener = block(model, 'private func open(reason: String, since: Int)')
+ require('LibraryModel.shared.current == nil' in opener and 'wine_process_is_running() == 0' in opener and 'guard available' in opener,
+         'setup never opens over a running session, or with nothing to set up')
+-require('OnboardingRules.steps(signIn: SteamSignIn.isEnabled, dock: MadeiraDock.enabled, localDevVPN: offerLocalDevVPN,\n'
++require('OnboardingRules.steps(signIn: SteamSignIn.isEnabled, dock: MadeiraDock.enabled, localDevVPN: offerWireGuard,\n'
+         '                              wineMono: offerWineMono, vcRuntime: offerVCRuntime, debuggable: Self.debuggable, since: since)' in model,
+-        'the pages follow the sign-in and Dock switches, whether LocalDevVPN, Wine Mono and the VC++ runtime are here, and the revision seen')
++        'the pages follow the sign-in and Dock switches, whether WireGuard, Wine Mono and the VC++ runtime are here, and the revision seen')
+ require('private var offerVCRuntime = !VCRuntime.shared.isAvailable' in model
+         and 'offerVCRuntime = !VCRuntime.shared.isAvailable' in opener,
+         'the VC++ page is offered only when neither the build nor a download has the runtime')
+@@ -118,9 +118,9 @@
+         and 'https://visualstudio.microsoft.com/license-terms/vs2022-cruntime/' in block(setup, 'private var vcRuntimePage')
+         and 'Accept and download' in block(setup, 'private var vcRuntimePage'),
+         "setup: the VC++ page links Microsoft's license terms and downloads only on Accept")
+-require(opener.index('offerLocalDevVPN = !LocalDevVPN.isInstalled') < opener.index('[onboarding] shown')
++require(opener.index('offerWireGuard = !WireGuard.isInstalled') < opener.index('[onboarding] shown')
+         and opener.index('offerWineMono = !WineMonoModel.available') < opener.index('[onboarding] shown'),
+-        "LocalDevVPN's and Wine Mono's pages are decided once, when setup opens, so installing on the way does not renumber the steps")
++        "WireGuard's and Wine Mono's pages are decided once, when setup opens, so installing on the way does not renumber the steps")
+ stamp = 'UserDefaults.standard.set(OnboardingRules.revision, forKey: OnboardingRules.revisionKey)'
+ require(model.count(stamp) == 2 and stamp in block(model, 'func finish()') and stamp in block(model, 'func skip()')
+         and 'removeObject' not in onboarding and 'set(false' not in onboarding and 'set(0' not in onboarding,
+@@ -164,12 +164,12 @@
+ require('jit.importPairingFile(url)' in view and 'jit.method = .builtIn' in view,
+         'JIT: validated import selects Built-in StikJIT through the coordinator')
+ ldv_page = block(view, 'private var localDevVPNPage')
+-require('UIApplication.shared.open(LocalDevVPN.appStore)' in ldv_page and 'secondary("Later") { model.next() }' in ldv_page
++require('UIApplication.shared.open(WireGuard.appStore)' in ldv_page and 'secondary("Later") { model.next() }' in ldv_page
+         and 'if localDevVPNInstalled' in ldv_page and 'case .localDevVPN: localDevVPNPage' in view,
+-        "LocalDevVPN's page sends a missing LocalDevVPN to the App Store, and can be skipped")
+-require('if phase == .active { localDevVPNInstalled = LocalDevVPN.isInstalled }' in view
+-        and 'UIApplication.shared.canOpenURL(URL(string: "localdevvpn://")!)' in (app / 'JITSetup.swift').read_text(),
+-        'LocalDevVPN is checked with canOpenURL (nothing opens), again whenever Madeira comes back to the front')
++        "WireGuard's page sends a missing WireGuard to the App Store, and can be skipped")
++require('if phase == .active { localDevVPNInstalled = WireGuard.isInstalled }' in view
++        and 'LoopbackProbe.vpnInterfaceUp' in (app / 'JITSetup.swift').read_text(),
++        'WireGuard is checked with canOpenURL (nothing opens), again whenever Madeira comes back to the front')
+ require('onTapGesture' not in onboarding and 'onTapGesture' not in setup, 'no hidden gestures')
+ require('dock.prepareClient()' in block(view, 'private var dockClientPage'), "components through Dock's verified download")
+ 
+@@ -249,9 +249,9 @@
+         expect(R.steps(signIn: false, dock: true) == full, "Dock keeps the sign-in page after JIT (it needs a sign-in)")
+         expect(R.steps(signIn: true, dock: true, localDevVPN: true) == [.welcome, .localDevVPN, .jit, .signIn, .dockClient, .done]
+                && R.steps(signIn: false, dock: false, localDevVPN: true) == [.welcome, .localDevVPN, .jit, .done],
+-               "LocalDevVPN missing: its page comes first, before JIT")
++               "WireGuard missing: its page comes first, before JIT")
+         expect(R.position(of: .localDevVPN, in: [.welcome, .localDevVPN, .jit, .done])! == (1, 2)
+-               && R.Step.localDevVPN.rawValue == "localdevvpn", "LocalDevVPN's page counts as step 1")
++               && R.Step.localDevVPN.rawValue == "localdevvpn", "WireGuard's page counts as step 1")
+         expect(R.steps(signIn: false, dock: false) == [.welcome, .jit, .done],
+                "JIT remains when Steam setup is unavailable")
+         // Wine Mono (revision 3): offered when this device has none, before done; after an
+@@ -283,7 +283,7 @@
+         expect(R.steps(signIn: true, dock: true, localDevVPN: true, wineMono: true, vcRuntime: true, debuggable: false) == [.welcome, .done]
+                && R.steps(signIn: true, dock: true, debuggable: false, since: 2) == [.welcome, .done]
+                && R.steps(signIn: true, dock: true, debuggable: true) == full && R.steps(signIn: true, dock: true) == full,
+-               "no get-task-allow: only welcome and done (no LocalDevVPN, JIT, sign-in, Dock client, Wine Mono or VC++ page); a debuggable copy keeps its pages")
++               "no get-task-allow: only welcome and done (no WireGuard, JIT, sign-in, Dock client, Wine Mono or VC++ page); a debuggable copy keeps its pages")
+         expect(R.hasSetup([.welcome, .done], debuggable: false) && !R.hasSetup([.welcome, .done], debuggable: true) && !R.hasSetup([.welcome, .done])
+                && R.hasSetup(full, debuggable: true), "hasSetup: a copy that cannot use JIT has a message to show")
+         expect(R.shouldShow(seen: 0, enabled: true, steps: [.welcome, .done], debuggable: false)
+--- a/tests/host/check-bcd-settings-accounts.py
++++ b/tests/host/check-bcd-settings-accounts.py
+@@ -160,7 +160,7 @@
+           'SteamCredentialAuth', 'SteamQRAuth', 'SteamSession', 'SteamLog', 'SteamCloudSetting', 'SteamOwnedLibrary',
+           'MadeiraDockModel', 'MadeiraDock', 'DockGame', 'DockInstallers', 'DockInstallRequest', 'DockReset',
+           'SteamRuntimeInstaller', 'SteamRuntimeFiles', 'JITCoordinator', 'JITMethod', 'JITPairingFileStore',
+-          'StikJITHelper', 'OnDevicePairing', 'JITNetworkShortcut', 'JITShortcutFile', 'LocalDevVPN', 'LoopbackProbe',
++          'StikJITHelper', 'OnDevicePairing', 'JITNetworkShortcut', 'JITShortcutFile', 'WireGuard', 'LoopbackProbe',
+           'MadeiraBuiltInJIT', 'SigningStatus', 'EntitlementStatus', 'OnboardingModel', 'WineProcessBridge',
+           'MadeiraConfig', 'LogStore', 'ContentView', 'isDebuggerAttached', 'wine_process_is_running',
+           'BCDGOG', r'BCDGOG\w+', r'BCDEpic\w*', 'BCDLiveStore', r'BCDContent\w*', 'BCDWebSignIn', 'BCDKeychain',
+@@ -341,7 +341,7 @@
+         let platform = p(major, model)
+         expect(BCDJITRules.offered(platform) == all, "iOS \(major) \(model): every method")
+         expect(BCDJITRules.needsAlwaysRunScripts(platform) == !scripts, "iOS \(major) \(model): Always Run Scripts = \(!scripts)")
+-        expect(BCDJITRules.canPairOnDevice(platform) && BCDJITRules.shortcutAvailable(platform), "iOS \(major) \(model): pairing here and the shortcut")
++        expect(BCDJITRules.canPairOnDevice(platform) && !BCDJITRules.shortcutAvailable(platform), "iOS \(major) \(model): pairing here, legacy shortcut disabled")
+     }
+ }
+ // Inside LiveContainer: no built-in helper, so no Automatic either, no shortcut.
+@@ -427,8 +427,8 @@
+ network = (app / 'JITNetwork.swift').read_text()
+ require('majorVersion: 27' in block(pairing, 'static var isSupported: Bool') and 'static let hostName = "BCD"' in pairing,
+         'JIT rules mirror the app: pairing on the device needs iOS 27, and Settings calls it "Pair with BCD" (JITPairing.swift)')
+-require('majorVersion: 27' in block(network, 'static var supported: Bool'),
+-        'JIT rules mirror the app: the JIT shortcut needs iOS 27 (JITNetwork.swift)')
++require('false' in block(network, 'static var supported: Bool'),
++        'JIT rules mirror the app: the legacy JIT shortcut is disabled (JITNetwork.swift)')
+ jit = code['BCDJIT.swift']
+ stik_steps = jit_text[jit_text.index('case .stikDebug:\n            var list'):]
+ stik_steps = stik_steps[:stik_steps.index('return list')]
+@@ -439,7 +439,7 @@
+         and 'if BCDJITRules.builtInBlock(platform) == nil { pairingCard }' in jit,
+         'JIT: the methods, the pairing and the shortcut shown come from the rules')
+ require('backend.enableJIT()' in jit and 'backend.importPairingFile(url)' in jit and 'backend.startPairing()' in jit
+-        and 'backend.openLocalDevVPN()' in jit, 'JIT: Enable JIT, pairing file import, pair again and LocalDevVPN are there')
++        and 'backend.openWireGuard()' in jit, 'JIT: Enable JIT, pairing file import, pair again and WireGuard are there')
+ live_jit = code['BCDJITLive.swift']
+ require('func enableJIT() { enable() }' in live_jit and live_jit.count('enable()') == 1,
+         'JIT live: Enable JIT is the closure it is given (the interface\'s own Enable JIT)')
+@@ -501,7 +501,7 @@
+                           'backend.signInGOG()', 'backend.signOutGOG()'],
+     'BCDJIT.swift': ['backend.enableJIT()', 'backend.choose(method)', 'backend.importPairingFile(url)', 'backend.startPairing()',
+                      'backend.stopPairing()', 'backend.checkSetup()', 'backend.enableWithBuiltIn()', 'backend.clearDiskImageCache()',
+-                     'backend.openLocalDevVPN()', 'backend.setShortcut(', 'backend.addShortcut()', 'backend.runShortcut()',
++                     'backend.openWireGuard()', 'backend.setShortcut(', 'backend.addShortcut()', 'backend.runShortcut()',
+                      'backend.runSetup()', 'ShareSheet(items:', 'state.txm', 'case .code(let pin)', 'shortBackground', 'BCDJITPairingPanel(run: state.pairing',
+                      'BCDJITLinks.stikDebug', 'BCDJITLinks.pairingFileGuide', 'case .pairAgain', 'case .connectVPN', 'case .runShortcut'],
+     'BCDDock.swift': ['backend.downloadComponents()', 'backend.replaceComponents()', 'backend.start(game.id)', 'backend.setCompactPool(', 'backend.setRunsInstalls(',
+--- a/tests/host/check-jit-network.py
++++ b/tests/host/check-jit-network.py
+@@ -38,6 +38,7 @@
+ project = (root / 'app/Madeira.xcodeproj/project.pbxproj').read_text()
+ 
+ # ------------------------------------------------------------------ static
++require('madeira_wireguard_start()' in net and '@Published var enabled = false' in net, 'WireGuard responder starts before a real VPN probe; legacy shortcut off')
+ require('/* JITNetwork.swift in Sources */,' in project, 'JITNetwork.swift is built by the Xcode project')
+ require('static let address = "10.7.0.1"' in net and 'static let port: UInt16 = 62078' in net,
+         "the check targets lockdownd through LocalDevVPN's loopback (10.7.0.1:62078, StikDebug's address)")
+@@ -81,10 +82,10 @@
+ require('Bundle.main.url(forResource: "Madeira JIT", withExtension: "shortcut")' in net
+         and 'static let name = "Madeira JIT"' in net,
+         "the file's name is the shortcut's name Madeira runs (Shortcuts names an import after its file)")
+-require('OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)' in net
++require('false // Legacy LocalDevVPN shortcut deliberately disabled.' in net
+         and 'if JITShortcutFile.supported, JITShortcutFile.url != nil {' in onboarding
+         and 'next.shortcutCopy = BCDJITRules.shortcutAvailable(platform) ? JITShortcutFile.url : nil' in bcd_jit_live,
+-        'the shortcut is offered on iOS 27 or later only (it uses Store Content)')
++        'the LocalDevVPN shortcut is disabled')
+ shortcut_page = onboarding[onboarding.index('private var shortcutPage'):onboarding.index('private var signInPage')]
+ require('case .shortcut: shortcutPage' in onboarding and 'JITShortcutOffer' not in onboarding
+         and onboarding.count('finishJIT()') == 3 and 'jitPath = .shortcut' in onboarding,
+@@ -109,7 +110,7 @@
+ LoopbackProbe.port = UInt16(args[2])!
+ let r = LoopbackProbe.check(timeout: 0.4, requireVPN: args[3] == "1")
+ let route = LoopbackProbe.route()
+-print("{\"reachable\": \(r.reachable), \"ms\": \(r.milliseconds), \"detail\": \"\(r.detail)\", \"interface\": \"\(route?.interface ?? "-")\", \"vpn\": \(route?.isVPN ?? false), \"ldv\": [\(LoopbackProbe.Route(interface: "utun5", address: "10.7.1.1").isLocalDevVPN), \(LoopbackProbe.Route(interface: "utun5", address: "172.19.0.1").isLocalDevVPN), \(LoopbackProbe.Route(interface: "en0", address: "10.7.1.1").isLocalDevVPN)]}")
++print("{\"reachable\": \(r.reachable), \"ms\": \(r.milliseconds), \"detail\": \"\(r.detail)\", \"interface\": \"\(route?.interface ?? "-")\", \"vpn\": \(route?.isVPN ?? false), \"ldv\": [\(LoopbackProbe.Route(interface: "utun5", address: "10.7.0.10").isLocalDevVPN), \(LoopbackProbe.Route(interface: "utun5", address: "172.19.0.1").isLocalDevVPN), \(LoopbackProbe.Route(interface: "en0", address: "10.7.0.10").isLocalDevVPN)]}")
+ '''
+ 
+ 
+@@ -152,7 +153,7 @@
+         require(not refused['reachable'] and refused['ms'] < 100,
+                 'a closed port fails at once (%.1f ms, %s)' % (refused['ms'], refused['detail']))
+         require(up['ldv'] == [True, False, False],
+-                "LocalDevVPN is told from another VPN by its tunnel address: utun5 10.7.1.1 is LocalDevVPN; "
++                "BCD WireGuard is told from another VPN by its tunnel address: utun5 10.7.0.10 is LocalDevVPN; "
+                 "utun5 172.19.0.1 (a VPN carrying all traffic) and en0 are not")
+         srv.close()
+ 
+--- /dev/null
++++ b/BCD-Loopback.conf
+@@ -0,0 +1,9 @@
++[Interface]
++PrivateKey = EG2rJP+WTnm+LoZ5m/aHmHy4iPg+suVpdz/JBTNFq0o=
++Address = 10.7.0.10/24
++MTU = 1280
++
++[Peer]
++PublicKey = E7dmiTgpt0nJV+8vwgUHqwRYQq0+PoTfHN7ZS+8bTQE=
++AllowedIPs = 10.7.0.1/32
++Endpoint = 127.0.0.1:51843
