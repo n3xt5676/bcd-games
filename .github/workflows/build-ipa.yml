@@ -17,16 +17,43 @@ on:
 # A push and a manual dispatch seconds apart used to start two parallel
 # multi-hour macOS jobs on the same commit.
 concurrency:
-  group: build-ipa
-  cancel-in-progress: true
+  group: bcd-wireguard-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  patch-check:
+    name: Validate WireGuard patch (Linux)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: Verify patch checksum and applicability
+        run: |
+          echo '61abd5f2feb3f113104f5537d5ede0b0b00c4bd5ebc78d52431bcb07db025802  wireguard-1005.patch' | sha256sum -c -
+          git apply --check wireguard-1005.patch
+
+  macos-check:
+    name: Test macOS 26 runner and iOS SDK
+    runs-on: macos-26
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Verify Apple toolchain
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h .
+
   build:
-    # madeira-bcd: runs only in the owner's repository; a fork's run is skipped.
-    runs-on: macos-15
-    # contents: write only so the token can see DRAFT releases, which is where
-    # the Metal Shader Converter installer is kept (drafts are not public).
-    # Nothing in this job creates, edits or pushes anything.
+    needs: [patch-check, macos-check]
+    runs-on: macos-26
     permissions:
       contents: read
       actions: read
