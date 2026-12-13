@@ -48,8 +48,15 @@ def check(what, cond, detail=""):
 
 core = (R / "app/Madeira/LogUploadCore.swift").read_text()
 app = (R / "app/Madeira/LogUpload.swift").read_text()
-worker = (R / "bcd-logs/worker/worker.js").read_text()
-toml = (R / "bcd-logs/worker/wrangler.toml").read_text()
+server_files = ("bcd-logs/worker/worker.js", "bcd-logs/worker/wrangler.toml",
+                "bcd-logs/worker/worker.test.mjs", "tools/pull-logs.py")
+server_present = all((R / p).is_file() for p in server_files)
+if server_present:
+    worker = (R / server_files[0]).read_text()
+    toml = (R / server_files[1]).read_text()
+else:
+    print("SKIP private log intake server checks: public source archive omits " +
+          ", ".join(p for p in server_files if not (R / p).is_file()))
 
 spec = importlib.util.spec_from_file_location("fixture", R / "tools/autotune-fixture.py")
 fx = importlib.util.module_from_spec(spec)
@@ -61,9 +68,11 @@ check("LogUploadCore's rules are SCRUB's, in its order",
       # \" in a Python raw string is the regex's escaped quote; Swift's raw string writes it plain.
       [(p, r.replace("$1", "\\1")) for p, r in swift_rules] == [(p.pattern.replace('\\"', '"'), r) for p, r in fx.SCRUB],
       swift_rules)
-check("the app sends to the deployed intake with the intake header",
+check("the app sends to the configured intake with the intake header",
       'URL(string: "https://bcd.bcd-logs.workers.dev/v1/logs")' in app
-      and 'static let intake = "madeira-bcd/2"' in app and 'export const INTAKE = "madeira-bcd/2";' in worker)
+      and 'static let intake = "madeira-bcd/2"' in app)
+if server_present:
+    check("the server accepts the matching intake header", 'export const INTAKE = "madeira-bcd/2";' in worker)
 up = app[app.index("session.uploadTask(with: req, fromFile: gz)"):]
 check("the compressed copy is deleted as soon as the upload ends, sent or not",
       up.index("try? FileManager.default.removeItem(at: gz)") < up.index("if let error"))
@@ -89,22 +98,23 @@ check("build 562's automatic setting and session marker are cleared",
 pbx = (R / "app/Madeira.xcodeproj/project.pbxproj").read_text()
 for f in ("LogUpload.swift", "LogUploadCore.swift"):
     check(f"the Xcode project builds {f}", pbx.count(f"/* {f} in Sources */") == 2 and pbx.count(f"path = {f};") == 1)
-for f in ("app/Madeira/LogUpload.swift", "app/Madeira/LogUploadCore.swift", "bcd-logs/worker/worker.js",
-          "bcd-logs/worker/wrangler.toml", "bcd-logs/worker/worker.test.mjs", "tools/pull-logs.py"):
+for f in ("app/Madeira/LogUpload.swift", "app/Madeira/LogUploadCore.swift") + (server_files if server_present else ()):
     check(f"{f} is marked FORK-ONLY", "FORK-ONLY" in (R / f).read_text()[:800])
-check("the Worker's R2 binding is its own bucket, with an hourly trim",
-      'bucket_name = "bcd-logs"' in toml and 'crons = ["17 * * * *"]' in toml and "macosvm" not in toml)
+if server_present:
+    check("the Worker's R2 binding is its own bucket, with an hourly trim",
+          'bucket_name = "bcd-logs"' in toml and 'crons = ["17 * * * *"]' in toml and "macosvm" not in toml)
 CI = R / ".github/workflows/build-ipa.yml"
 if CI.exists():
     check("CI runs this check", "run: python3 tests/host/check-log-upload.py --require-swift" in CI.read_text())
 
 # ---- the Worker under node ---------------------------------------------------------------
 node = shutil.which("node") or str(Path.home() / "madeira-local/tools/node/bin/node")
-if Path(node).exists():
-    r = subprocess.run([node, "--test", str(R / "bcd-logs/worker/worker.test.mjs")], capture_output=True, text=True)
-    check("the intake Worker's tests pass under node", r.returncode == 0, (r.stdout + r.stderr)[-2000:])
-else:
-    print("SKIP the Worker's node tests: no node")
+if server_present:
+    if Path(node).exists():
+        r = subprocess.run([node, "--test", str(R / "bcd-logs/worker/worker.test.mjs")], capture_output=True, text=True)
+        check("the intake Worker's tests pass under node", r.returncode == 0, (r.stdout + r.stderr)[-2000:])
+    else:
+        print("SKIP the Worker's node tests: no node")
 
 # ---- scrub and gzip, Swift against Python ---------------------------------------------
 corpus = [
